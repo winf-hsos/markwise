@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__, assist, catalog, editing, lifecycle
 from .checks import ERROR, check_pool, summarize
 from .importer import import_pool
+from .exam import ExamFrozen
 from .module import Module
 from .pool import Pool, PoolSettings
 from .question import TYPES, ConflictError
@@ -360,9 +361,16 @@ def cmd_exam_new(args) -> int:
 
 
 def _exam_report(exam) -> dict:
+    from .draw import blueprint_counts
+    from . import participants
     module = Module.around(exam.root)
+    counts = blueprint_counts(exam, module)
     return {"title": exam.title, "date": exam.date, "semester": exam.semester, "language": exam.language,
             "answers": exam.answers, "examiners": exam.examiners, "points": exam.total_points(),
+            "duration": exam.duration, "shuffle": exam.shuffle, "spares": exam.spares,
+            "frozen": {"at": exam.frozen.at, "by": exam.frozen.by} if exam.frozen else None,
+            "participants": len(participants.load(exam)),
+            "blueprint": [{**row.to_toml(), **count} for row, count in zip(exam.blueprint, counts)],
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in exam.questions],
             "sections": [{"id": s.id, "title": s.title, "note": s.note, "before": s.before, "pool": s.pool,
                           "concept": s.concept, "points": exam.section_points(s)} for s in exam.sections],
@@ -376,6 +384,15 @@ def cmd_exam_show(args) -> int:
         _print_json(report)
     else:
         print(f"{report['title']}, {report['date']} ({report['semester']}), {report['language']}, answers: {report['answers']}")
+        extras = [f"{report['duration']} minutes" if report["duration"] else "", f"shuffle: {report['shuffle']}",
+                  f"{report['participants']} participants, {report['spares']} spares" if report["participants"] else "",
+                  f"frozen {report['frozen']['at']} by {report['frozen']['by']}" if report["frozen"] else ""]
+        print("  " + ", ".join(e for e in extras if e))
+        for n, row in enumerate(report["blueprint"], 1):
+            level = f" ({row['level']})" if row.get("level") else ""
+            points = f", {row['points']:g} points each" if row.get("points") else ""
+            print(f"  blueprint {n}: {row['count']} x {row['concept']}{level}{points}: has {row['has']}, "
+                  f"pool offers {row['available']}")
         starts = {}
         for s in report["sections"]:
             starts.setdefault(s["before"], []).append(s)
@@ -452,6 +469,141 @@ def cmd_exam_remove(args) -> int:
     return 0
 
 
+def cmd_exam_settings(args) -> int:
+    from .exam import Exam
+    exam = Exam.open(args.exam)
+    exam.ensure_open()
+    if args.duration is not None:
+        exam.duration = max(0, args.duration)
+    if args.shuffle:
+        exam.shuffle = args.shuffle
+    if args.spares is not None:
+        exam.spares = max(0, args.spares)
+    if args.examiner:
+        exam.examiners = [e.strip() for e in args.examiner if e.strip()]
+    exam.save()
+    print(json.dumps({"duration": exam.duration, "shuffle": exam.shuffle, "spares": exam.spares,
+                      "examiners": exam.examiners}) if args.json else
+          f"{exam.duration or 'no'} minutes, shuffle {exam.shuffle}, {exam.spares} spares, examiners: "
+          f"{', '.join(exam.examiners) or '-'}")
+    return 0
+
+
+def cmd_exam_blueprint(args) -> int:
+    from .exam import BlueprintRow, Exam
+    from .question import LEVELS
+    exam = Exam.open(args.exam)
+    exam.ensure_open()
+    module = Module.around(exam.root)
+    if args.clear:
+        exam.blueprint = []
+    if args.concept:
+        if args.level and args.level not in LEVELS:
+            raise ValueError(f"unknown level {args.level}; one of {', '.join(LEVELS)}")
+        pool = exam.pool_ref(module, args.pool) if args.pool else (module.pools[0] if module.pools else "")
+        if not pool:
+            raise ValueError("the module has no pool")
+        if args.concept not in Pool.open(module.pool_root(pool)).concepts():
+            raise KeyError(f"the pool has no concept {args.concept}")
+        exam.blueprint.append(BlueprintRow(pool, args.concept, args.count, args.level or "", args.points or 0))
+    exam.save()
+    rows = [row.to_toml() for row in exam.blueprint]
+    if args.json:
+        _print_json(rows)
+    else:
+        for n, row in enumerate(rows, 1):
+            print(f"  {n}. {row['count']} x {row['concept']}" + (f" ({row['level']})" if row.get("level") else ""))
+    return 0
+
+
+def cmd_exam_draw(args) -> int:
+    import random
+    from .draw import draw
+    from .exam import Exam
+    exam = Exam.open(args.exam)
+    report = draw(exam, Module.around(exam.root), random.Random(args.seed) if args.seed is not None else None,
+                  avoid_other_exams=not args.allow_other_exams)
+    exam.save()
+    shortfalls = [{"row": s.row + 1, "concept": exam.blueprint[s.row].concept, "wanted": s.wanted, "found": s.found}
+                  for s in report.shortfalls]
+    if args.json:
+        _print_json({"drawn": report.drawn, "shortfalls": shortfalls})
+    else:
+        print(f"{report.drawn} questions drawn, {exam.total_points():g} points")
+        for s in shortfalls:
+            print(f"  row {s['row']} ({s['concept']}): {s['found']} of {s['wanted']}, the pool offers no more")
+    return 0
+
+
+def cmd_exam_redraw(args) -> int:
+    from .draw import redraw
+    from .exam import Exam
+    exam = Exam.open(args.exam)
+    index = next((n for n, q in enumerate(exam.questions) if q.id == args.id), None)
+    if index is None:
+        raise KeyError(f"{args.id} is not in the exam")
+    new = redraw(exam, Module.around(exam.root), index)
+    if new is None:
+        raise ValueError(f"the pool has no other question for the place of {args.id}")
+    exam.save()
+    print(json.dumps({"old": args.id, "new": new.id}) if args.json else f"{args.id} replaced by {new.id}")
+    return 0
+
+
+def cmd_exam_freeze(args) -> int:
+    from .exam import Exam
+    from .freeze import FreezeError, freeze, unfreeze
+    exam = Exam.open(args.exam)
+    if args.undo:
+        unfreeze(exam)
+        print(json.dumps({"frozen": False}) if args.json else "the exam reads its pools again and can be changed")
+        return 0
+    try:
+        report = freeze(exam, Module.around(exam.root), args.by)
+    except FreezeError as exc:
+        raise ValueError(str(exc)) from None
+    print(json.dumps({"frozen": True, "questions": report.questions, "folder": str(exam.root / exam.frozen.folder)})
+          if args.json else f"{report.questions} questions frozen into {exam.root / exam.frozen.folder}")
+    return 0
+
+
+def cmd_exam_participants(args) -> int:
+    from . import participants
+    from .exam import Exam
+    exam = Exam.open(args.exam)
+    if args.remove:
+        participants.remove(exam)
+        print(json.dumps({"participants": 0}) if args.json else "participant list removed")
+        return 0
+    if not args.file:
+        people = participants.load(exam)
+        if args.json:
+            _print_json([{"booklet": p.booklet, "student_number": p.student_number, "name": p.name} for p in people])
+        else:
+            print(f"{len(people)} participants in {participants.file_of(exam)}")
+        return 0
+    header, rows = participants.read_table(args.file)
+    columns = participants.guess_columns(header)
+    for fieldname, value in (("student_number", args.number), ("last_name", args.last_name),
+                             ("first_name", args.first_name), ("name", args.name)):
+        if value:
+            columns[fieldname] = value
+    if args.name:
+        columns.pop("last_name", None)
+        columns.pop("first_name", None)
+    try:
+        report = participants.import_people(exam, participants.rows_to_people(header, rows, columns))
+    except participants.ParticipantError as exc:
+        raise ValueError(f"{exc} (columns: {', '.join(header)})") from None
+    if args.json:
+        _print_json({"total": report.total, "added": report.added, "kept": report.kept, "removed": report.removed,
+                     "columns": columns})
+    else:
+        print(f"{report.total} participants ({report.added} new, {report.kept} kept, {report.removed} no longer listed), "
+              f"columns: {', '.join(f'{k}={v}' for k, v in columns.items())}")
+    return 0
+
+
 def cmd_exam_print(args) -> int:
     from .booklet import BookletError, print_exam
     from .exam import Exam
@@ -463,7 +615,7 @@ def cmd_exam_print(args) -> int:
         _print_json({"folder": str(printed.folder), "files": [str(p) for p in printed.files],
                      "pages_per_booklet": printed.pages_per_booklet, "booklets": printed.booklets})
     else:
-        print(f"{printed.booklets} numbered copies, {printed.pages_per_booklet} pages each to scan, in {printed.folder}")
+        print(f"{printed.booklets} numbered booklets, {printed.pages_per_booklet} pages each to scan, in {printed.folder}")
         for path in printed.files:
             print(f"  {path.name}")
     return 0
@@ -670,7 +822,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("pool")
     p.add_argument("id")
     p.set_defaults(func=cmd_assist_numbers)
-    exam = sub.add_parser("exam", help="put exams together by hand").add_subparsers(dest="action", required=True)
+    exam = sub.add_parser("exam", help="put exams together, by hand or by a blueprint, freeze and print them"
+                          ).add_subparsers(dest="action", required=True)
     p = exam.add_parser("new", parents=[common], help="create an exam in its folder below the module")
     p.add_argument("module")
     p.add_argument("--title", required=True)
@@ -710,8 +863,53 @@ def build_parser() -> argparse.ArgumentParser:
     p = exam.add_parser("print", parents=[common],
                         help="typeset the booklets, the answer sheet and the answer key as PDF into the exam folder")
     p.add_argument("exam")
-    p.add_argument("--booklets", type=int, default=1, help="how many booklets, each with its own number (default: 1)")
+    p.add_argument("--booklets", type=int, default=1,
+                   help="without a participant list: how many anonymous booklets, each with its own number (default: 1)")
     p.set_defaults(func=cmd_exam_print)
+    p = exam.add_parser("settings", parents=[common], help="duration, shuffling, spare booklets and examiners")
+    p.add_argument("exam")
+    p.add_argument("--duration", type=int, help="minutes")
+    p.add_argument("--shuffle", choices=["none", "groups", "individual", "options"],
+                   help="groups A to D, an order per booklet, or the options only")
+    p.add_argument("--spares", type=int, help="anonymous booklets after the personalised ones")
+    p.add_argument("--examiner", action="append", help="an examiner (repeatable; replaces the list)")
+    p.set_defaults(func=cmd_exam_settings)
+    p = exam.add_parser("blueprint", parents=[common], help="add a row to the blueprint, or clear it")
+    p.add_argument("exam")
+    p.add_argument("--concept")
+    p.add_argument("--count", type=int, default=1)
+    p.add_argument("--level", help="remember, understand or apply (default: any)")
+    p.add_argument("--points", type=float, help="points per question (default: from its time)")
+    p.add_argument("--pool", help="the pool of the concept, if the module has several (default: its first)")
+    p.add_argument("--clear", action="store_true", help="remove all rows first")
+    p.set_defaults(func=cmd_exam_blueprint)
+    p = exam.add_parser("draw", parents=[common],
+                        help="replace the questions by questions drawn by the blueprint; sections stay")
+    p.add_argument("exam")
+    p.add_argument("--allow-other-exams", action="store_true",
+                   help="also draw questions in the module's other exams of the semester")
+    p.add_argument("--seed", type=int, help="for a reproducible draw")
+    p.set_defaults(func=cmd_exam_draw)
+    p = exam.add_parser("redraw", parents=[common], help="swap one question for another of its concept")
+    p.add_argument("exam")
+    p.add_argument("id")
+    p.set_defaults(func=cmd_exam_redraw)
+    p = exam.add_parser("freeze", parents=[common],
+                        help="copy the questions into the exam folder; the exam cannot be changed afterwards")
+    p.add_argument("exam")
+    p.add_argument("--by", help="who freezes it (default: the name in the settings)")
+    p.add_argument("--undo", action="store_true", help="unfreeze: remove the copies, the exam reads its pools again")
+    p.set_defaults(func=cmd_exam_freeze)
+    p = exam.add_parser("participants", parents=[common],
+                        help="import the participant list from the examination system's export (CSV or Excel)")
+    p.add_argument("exam")
+    p.add_argument("file", nargs="?", help="the export; without it, show how many are listed")
+    p.add_argument("--number", metavar="COLUMN", help="the column with the student number")
+    p.add_argument("--last-name", metavar="COLUMN")
+    p.add_argument("--first-name", metavar="COLUMN")
+    p.add_argument("--name", metavar="COLUMN", help="one column with the whole name")
+    p.add_argument("--remove", action="store_true", help="remove the list; booklets are anonymous again")
+    p.set_defaults(func=cmd_exam_participants)
 
     module = sub.add_parser("module", help="create and show modules").add_subparsers(dest="action", required=True)
     p = module.add_parser("init", parents=[common], help="create module.toml in the module folder")
@@ -754,7 +952,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except (FileNotFoundError, FileExistsError, KeyError, ValueError, ConflictError, lifecycle.LifecycleError,
-            assist.AssistError) as exc:
+            assist.AssistError, ExamFrozen) as exc:
         message = exc.args[0] if exc.args else str(exc)
         if getattr(args, "json", False):
             _print_json({"error": str(message)})

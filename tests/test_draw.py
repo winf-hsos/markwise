@@ -126,3 +126,30 @@ def test_the_check_compares_the_exam_with_its_blueprint_and_its_duration(module)
     exam.duration = 0
     codes = {f.code: f.params for f in exam.check(module)}
     assert codes["exam_blueprint"]["has"] == "2" and "exam_too_long" not in codes
+
+
+def test_the_command_line_draws_freezes_and_imports_participants(module, tmp_path, capsys):
+    import json as jsonlib
+    from markwise import cli, lifecycle
+    exam = Exam.create(module, "Klausur", "2027-01-21", author="")
+    run = lambda *a: (cli.main([*a, "--json"]), jsonlib.loads(capsys.readouterr().out))[1]  # noqa: E731
+    assert run("exam", "settings", str(exam.root), "--duration", "60", "--shuffle", "groups", "--spares", "2",
+               "--examiner", "Erika Beispiel", "--examiner", "Max Muster")["shuffle"] == "groups"
+    run("exam", "blueprint", str(exam.root), "--concept", "beta", "--count", "3")
+    assert run("exam", "draw", str(exam.root), "--seed", "1") == {"drawn": 3, "shortfalls": []}
+    shown = run("exam", "show", str(exam.root))
+    assert shown["blueprint"] == [{"pool": module.pools[0], "concept": "beta", "count": 3, "wanted": 3, "has": 3,
+                                   "available": 5}]
+    assert run("exam", "redraw", str(exam.root), shown["questions"][0]["id"])["new"].startswith("be")
+    assert cli.main(["exam", "freeze", str(exam.root), "--by", "Erika Beispiel"]) != 0  # not released yet
+    capsys.readouterr()
+    pool = module.open_pools()[0]
+    for q in Exam.open(exam.root).questions:
+        lifecycle.release(pool, q.id, "Erika Beispiel")
+    assert run("exam", "freeze", str(exam.root), "--by", "Erika Beispiel")["questions"] == 3
+    assert cli.main(["exam", "draw", str(exam.root)]) != 0  # frozen
+    capsys.readouterr()
+    export = tmp_path / "export.csv"
+    export.write_text("Kennung;Student;Gruppe\n77;Muster, Max;1\n", encoding="utf-8")
+    assert run("exam", "participants", str(exam.root), str(export), "--number", "Kennung", "--name", "Student")["total"] == 1
+    assert run("exam", "show", str(exam.root))["participants"] == 1
