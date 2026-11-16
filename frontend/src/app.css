@@ -833,6 +833,34 @@ button.heritage:hover { text-decoration: underline; }
 .exam-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
 .exam-settings .field .input { height: 32px; }
 .exam-settings .field.grow { flex: 1 1 220px; }
+.exam-settings .field .select { height: 32px; }
+.exam-settings .btn { height: 32px; }
+.with-unit { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.with-unit .input { width: 72px; }
+/* the blueprint: one row per concept and level, with how many the exam has of how many it asks for */
+.exam-blueprint { padding: 10px 18px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.blueprint-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.blueprint-head .spacer { flex: 1; }
+.blueprint-head .check-line { font-size: 12.5px; }
+.blueprint-rows { margin-top: 8px; border-collapse: collapse; }
+.blueprint-rows th { padding: 2px 10px 4px 0; text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); }
+.blueprint-rows td { padding: 3px 10px 3px 0; }
+.blueprint-rows .input-small { width: 80px; height: 28px; }
+.blueprint-rows td:nth-child(4) .input-small { width: 104px; }
+.blueprint-rows tr.off .blueprint-has { color: var(--amber); font-weight: 600; }
+.blueprint-has { white-space: nowrap; }
+.exam-shell .input:disabled, .exam-shell .select:disabled, .exam-shell .seg button:disabled,
+.exam-shell .section-title:disabled, .exam-shell .section-note:disabled { opacity: 0.6; cursor: default; }
+.exam-shell .icon-btn:disabled { opacity: 0.35; cursor: default; }
+.freeze-tools { display: inline-flex; align-items: center; gap: 8px; }
+.frozen-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 18px; background: var(--green-soft); color: var(--green-strong); font-size: 13px; border-bottom: 1px solid var(--line-soft); }
+.frozen-note svg, .tag svg { width: 14px; height: 14px; }
+.participant-columns { display: flex; gap: 12px; }
+.participant-columns .field { flex: 1 1 0; min-width: 0; }
+.participant-columns .select { width: 100%; min-width: 0; }
+.participant-preview { width: 100%; border-collapse: collapse; font-size: 13px; }
+.participant-preview th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 18px 4px 0; }
+.participant-preview td { padding: 2px 18px 2px 0; border-top: 1px solid var(--line-soft); }
 .exam-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #fafbfc; font-size: 13px; color: var(--muted); }
 .exam-totals b { color: var(--ink); font-size: 15px; }
 .exam-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }

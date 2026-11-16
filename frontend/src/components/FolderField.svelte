@@ -5,14 +5,14 @@
 
   // A path field with a Browse button (Windows dialog in the app window) and a line that says what the
   // chosen folder holds. `describe` turns what the core found into a text key, or null for no line.
-  let { label, value = $bindable(""), hint = "", kind = "folder", describe = null, placeholder = "" } = $props();
+  let { label, value = $bindable(""), hint = "", kind = "folder", fileKind = "pool", describe = null, placeholder = "" } = $props();
 
   let note = $state("");
   let timer = null;
   const id = `path-${Math.random().toString(36).slice(2, 9)}`;
 
   async function browse() {
-    const picked = await call(kind === "file" ? "pick_file" : "pick_folder", value || "");
+    const picked = kind === "file" ? await call("pick_file", value || "", fileKind) : await call("pick_folder", value || "");
     if (picked) value = picked;
   }
 

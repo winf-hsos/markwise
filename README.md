@@ -219,7 +219,7 @@ The **Exams** page lists the exams of the current module, newest first. **New ex
 
 Markwise creates a folder for the exam in the module, in the semester the date falls in (`01 - Semester\2026-27 - WS\Klausur\2026-12-10 - Probeklausur` with a German interface), and writes the exam into `exam.toml` there.
 
-Clicking an exam opens it. At the top are its title, date, language, answer form and examiners (names separated by commas), all changeable; a new title or date renames the exam's folder, and a date in another semester moves it there, with everything printed so far. Below them are the number of questions, the points and the total answering time. On the left, **Add questions** shows the questions of the module's pools with search and the usual filters, at first only those meant for exams; The plus puts a question at the end of the exam. Questions already in the exam have a light green background and a minus instead, which takes them out again; **Hide questions in the exam** below the filters takes them off the list, so that it shows only what is still to choose from, and says how many it hides. Markwise remembers the choice. A click on a question, in the exam or in the list (a click, not a drag), chooses it: the other side scrolls to it, both frame it, the list unfolds its text and answers, and the exam shows its answers even while they are hidden. The whole page shows the questions in the exam's language, whatever language the interface speaks; a question without a text in that language is marked, for example "no EN", and shown in another one. On the right the exam shows its questions in order as the printed booklet shows them, in the exam's language: number and points, what kind of answer is expected, the text, code and figures, the options with empty boxes, or the lines and point strip of a free-text question. Each question is one white card: at its top are its details, with concept, level and time as labels that open their choice as on the Questions page (saved with the question in its pool), and its points, suggested as one point per minute of answering time (rounded to half points, at least one) and changeable, and a minus to take it out. Every change is saved at once.
+Clicking an exam opens it. At the top are its title, date, language, answer form, examiners (names separated by commas), duration in minutes, how it is shuffled and its participant list, all changeable; a new title or date renames the exam's folder, and a date in another semester moves it there, with everything printed so far. Below them are the number of questions, the points and the total answering time. On the left, **Add questions** shows the questions of the module's pools with search and the usual filters, at first only those meant for exams; The plus puts a question at the end of the exam. Questions already in the exam have a light green background and a minus instead, which takes them out again; **Hide questions in the exam** below the filters takes them off the list, so that it shows only what is still to choose from, and says how many it hides. Markwise remembers the choice. A click on a question, in the exam or in the list (a click, not a drag), chooses it: the other side scrolls to it, both frame it, the list unfolds its text and answers, and the exam shows its answers even while they are hidden. The whole page shows the questions in the exam's language, whatever language the interface speaks; a question without a text in that language is marked, for example "no EN", and shown in another one. On the right the exam shows its questions in order as the printed booklet shows them, in the exam's language: number and points, what kind of answer is expected, the text, code and figures, the options with empty boxes, or the lines and point strip of a free-text question. Each question is one white card: at its top are its details, with concept, level and time as labels that open their choice as on the Questions page (saved with the question in its pool), and its points, suggested as one point per minute of answering time (rounded to half points, at least one) and changeable, and a minus to take it out. Every change is saved at once.
 
 To change the order, grab a question by the dotted handle at the left of its bar. While you hold it, the exam folds into one line per question, so that even a long exam fits on the screen; the others make room where the question would land, and that place already shows the number it will have. Near the upper or lower edge the exam scrolls by itself. Letting go unfolds the exam with the question in view and briefly framed; Escape puts everything back. A question from the list on the left can be dragged the same way straight to its place in the exam. With the handle focused, the arrow keys move the question up and down. The folded exam lines up so that the grabbed question stays right under the pointer, also when the folded list is much shorter than the unfolded one.
 
@@ -229,20 +229,42 @@ A section can name the concept its questions come from. The plus in a heading ma
 
 **Outline** at the top of the exam, next to **Questions**, shows the whole exam on one screen: each section as a bar with its points and time, below it one line per question with its number, kind, identifier, the beginning of its text, its time (or "no time") and its points, and a dot where the check found an error or a warning. A click on a line opens the questions at that one; the lines can be dragged into a new order, and questions from the left can be dragged straight into the outline. In the view with the questions, the button with the two arrows next to it hides the answers: each question then shows only its number, points and text, with figures as small thumbnails and code cut short, and takes about a quarter of the room. Markwise remembers which view was open and whether the answers were hidden.
 
-The exam checks itself as you go and says what needs a look: a question meant for practice only, a question with errors or without a text in the exam's language, a retired one, two variants of the same practice question, points of zero, fewer than two examiners. An exam with errors cannot be printed.
+The exam checks itself as you go and says what needs a look: a question meant for practice only, a question with errors or without a text in the exam's language, a retired one, two variants of the same practice question, points of zero, fewer than two examiners, questions that take longer than the exam lasts, and a blueprint row the exam does not match. An exam with errors cannot be printed.
+
+### Drawing questions by a blueprint
+
+Below the settings of an exam is its **blueprint**: one row per concept, each with a level (or any level), how many questions it asks for, and optionally fixed points per question (otherwise the points follow each question's time). **Row** adds one, the minus removes it. Next to each row stands how many questions of the exam fit it, against how many it asks for; a row the exam does not match is marked.
+
+**Draw questions** replaces the exam's questions by questions drawn at random by the blueprint, after asking if the exam has questions already. Only questions meant for exams that are not retired, free of errors, have enough options and a text in the exam's language are drawn, and of the variants of one practice question at most one. With **Avoid other exams** (on by default), questions whose practice question or variant is already in another exam of the module in the same semester stay out, so that the mock exam and the exam share none. The sections stay: questions of a concept go into the section that names that concept, the others before the first section, and within a row they are ordered by level. If the pool has too few questions for a row, Markwise says which. The circling arrows on a question in the exam swap it for another question of the same concept (and the level its row asks for); its points stay.
+
+### Shuffling and participants
+
+**Shuffle** decides whether all booklets are alike or not:
+
+- **Groups A–D**: four versions, handed out in turn; each booklet carries its group next to its number.
+- **Each booklet**: every booklet has its own order.
+- **Options only**: the questions keep their order, only the options are shuffled per booklet.
+
+Questions are shuffled only within their section, so that Part A stays before Part B. The options of a question are shuffled and lettered a, b, c in the order they are printed, unless the question sets "Don't shuffle the options" in its details (for options such as "all of the above"). The order is fixed by a seed in `exam.toml`, so that printing again gives the same booklets.
+
+**Participants** reads the participant list from the examination system's export, a CSV or Excel file. Markwise guesses which columns hold the student number, last and first name, or the whole name in one column ("Doe, Jane" is split at the comma), shows the first rows as it reads them, and remembers the choice per module. The list is saved as `Teilnehmende.csv` (`Participants.csv` in English) in the exam folder, never anywhere else. Booklets are numbered in the order of the names; reading a newer export later keeps everyone's booklet number, gives new names the next numbers and drops those no longer listed. **Remove list** makes the booklets anonymous again.
+
+### Freezing an exam
+
+**Freeze** at the top of an exam copies its questions as they are now, with their figures and the settings of their pools, into the folder `Fragen` of the exam (`Questions` in English), and the exam reads them from there from then on. Questions, points, order, examiners, duration and shuffling are then fixed, as § 5 (3) of the general examination regulations requires for multiple-choice exams, and changes in the pools no longer touch the exam. Only an exam without errors whose questions are all released can be frozen. A frozen exam shows when and by whom it was frozen; answer form, participant list and spare booklets stay open until printing. **Unfreeze** removes the copies again, for an exam that needs a change before it is written.
 
 ### Printing an exam
 
-**Print** at the top of an exam asks how many copies to make (as many as participants, plus a few spare) and typesets them as PDF into the folder `Druck` of the exam (`Print` for an exam in English):
+**Print** at the top of an exam typesets its booklets as PDF into the folder `Druck` of the exam (`Print` for an exam in English). With a participant list, every participant gets a booklet with name and student number printed on its first page, and the dialog asks how many spare booklets without a name to add for latecomers; without a list it asks how many anonymous booklets to make (as many as participants, plus a few spare). An exam that is not frozen yet can be printed for a trial, and the dialog says so.
 
 - With an **answer sheet**: `Klausurheft.pdf`, the question booklet, which is not scanned and is the same for everyone; `Antwortbogen.pdf`, one numbered answer sheet per copy with the tick boxes of all multiple-choice questions and, on its own page, an answer area with lines and a grey point strip "for examiners only" for each free-text question.
 - With the boxes **below the questions**: `Klausurheft mit Antworten.pdf`, one numbered booklet per copy, in which each multiple-choice question has its tick boxes right below it and each free-text question its lines and point strip.
-- `Lösungsschlüssel.pdf`, the answer key: every question with its correct options, and the expected answer and marking notes of the free-text questions.
-- `layout.json`: where every box landed on every page, for reading the scans later.
+- `Lösungsschlüssel.pdf`, the answer key: every question with its correct options, and the expected answer and marking notes of the free-text questions. For a shuffled exam it adds the correct letters per group or per booklet.
+- `layout.json`: where every box landed on every page of every version, and which option each printed letter stands for, for reading the scans later. It holds booklet numbers but no names.
 
 The cover of the booklet, and the answer sheet if there is one, say how to answer, with a small ticked box and a small blackened box as examples: tick a box to choose an answer, blacken it completely to take the answer back. They also ask for a dark ballpoint pen or fineliner in blue or black, and no pencil, felt-tip or erasable pen: a felt tip fills a box so far that it may need a look, pencil and erasable ink scan pale.
 
-Every page that is scanned carries four corner marks and a QR code with the exam, the page and the number of the copy; the first page of each copy has the tick grid for the student number and a field for the name. Copies have an even number of pages, so that double-sided printing starts each copy on a new sheet. A choice question is never split across two pages. Each print replaces the last one in the folder; a PDF still open in another program stops it with a message. Once printed, the dialog lists the PDFs of the last print to open.
+Every page that is scanned carries four corner marks and a QR code with the exam, the version, the page and the number of the copy; the first page of each anonymous copy has the tick grid for the student number and a field for the name, that of a personalised copy the name and student number. All copies have the same even number of pages, so that double-sided printing starts each copy on a new sheet. A choice question is never split across two pages. Each print replaces the last one in the folder; a PDF still open in another program stops it with a message. Once printed, the dialog lists the PDFs of the last print to open.
 
 ## The four things Markwise works with
 
@@ -251,7 +273,7 @@ Every page that is scanned carries four corner marks and a QR code with the exam
 | **Question pool** | a folder of its own, for example next to the teaching material | `pool.toml` with the pool's settings and one YAML file per question, sorted into one folder per concept. No personal data, so a pool can be shared with colleagues. |
 | **Question** | `questions/<concept>/<id>.yaml` in a pool | the question text in every language of the pool, the options with feedback, the type, level, status, and whether it is meant for practice, for exams, or both |
 | **Module** | `module.toml` in the folder where you keep the module's exam documents | name, short name, examination regulations, and the pools the module draws from. One pool can serve several modules. |
-| **Exam** | a folder of its own below the module folder (coming in phase 2) | the frozen questions, participants, printouts, scans and results |
+| **Exam** | a folder of its own below the module folder | `exam.toml` with blueprint, questions, points and settings; once frozen, the copies of its questions; the participant list, printouts, and later scans and results |
 
 A typical layout:
 
@@ -264,7 +286,9 @@ Teaching material\Statistics\pool\        question pool, shareable
 
 Modules\Statistics 1\                     module folder, examiners only
   module.toml
-  01 - Semester\2026-27 - WS\Exam\2027-02-05 - Exam\   an exam (phase 2)
+  01 - Semester\2026-27 - WS\Exam\2027-02-05 - Exam\   an exam
+    exam.toml
+    Questions\  Participants.csv  Print\
 ```
 
 ## Getting started in ten minutes
@@ -486,7 +510,13 @@ Every command accepts `--json` and then answers in JSON instead of text, for scr
 | `markwise exam section <exam> --remove <section>` | remove a section; its questions stay |
 | `markwise exam rename <exam> [--title <title>] [--date <YYYY-MM-DD>]` | give an exam a new title or date; its folder follows |
 | `markwise exam show <exam>` | show an exam with its questions, points and what the check finds |
-| `markwise exam print <exam> [--booklets N]` | typeset N numbered copies, the answer key and `layout.json` into the exam's print folder |
+| `markwise exam settings <exam> [--duration <min>] [--shuffle none\|groups\|individual\|options] [--spares N] [--examiner <name>]…` | set duration, shuffling, spare booklets and examiners |
+| `markwise exam blueprint <exam> --concept <id> [--count N] [--level] [--points] [--pool]` / `--clear` | add a row to the blueprint, or clear it |
+| `markwise exam draw <exam> [--allow-other-exams] [--seed N]` | replace the questions by questions drawn by the blueprint; sections stay |
+| `markwise exam redraw <exam> <id>` | swap one question for another of its concept |
+| `markwise exam participants <exam> [<export>] [--number <column>] [--last-name] [--first-name] [--name]` / `--remove` | read the participant list from a CSV or Excel export, or show how many are listed |
+| `markwise exam freeze <exam> [--by <name>]` / `--undo` | copy the questions into the exam folder and fix the exam, or unfreeze it |
+| `markwise exam print <exam> [--booklets N]` | typeset the booklets (one per participant plus the spares, or N anonymous ones), the answer key and `layout.json` into the exam's print folder |
 | `markwise app` | open the app window |
 | `markwise shortcut [--folder <folder>]` | create the Start menu entry (or put it into another folder) |
 | `markwise serve [--port 8765]` | serve the core on 127.0.0.1 for developing the interface in a browser |
@@ -522,7 +552,6 @@ Print the filled sheets without scaling and scan them as above; this tests print
 | What | Planned for |
 |---|---|
 | Installer for a second computer | 27 Nov 2026 |
-| Exams: freezing, booklets personalised from the participant list, shuffling, drawing questions by a blueprint | 27 Nov 2026 |
 | Reading scans, deciding doubtful cases, grading multiple-choice exams | early December 2026 |
 | Item analysis, exports for the examinations office, inspection copies | 15 Jan 2027 |
 | Marking free-text answers on screen; more help from a language model (drafting expected answers, other providers and local models) | after the first exams in early 2027 |

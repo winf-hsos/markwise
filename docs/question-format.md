@@ -74,6 +74,7 @@ options:                   # single and multiple only
     correct: true
     text:     {de: "...", en: "..."}
     feedback: {de: "Why this is right.", en: "..."}
+keep_order: true           # optional: a shuffled exam leaves the options in this order
 ```
 
 Identifiers are never reused: a question that is not a draft is retired instead of deleted, and its file stays. Only a deleted draft frees its identifier.
@@ -81,6 +82,8 @@ Identifiers are never reused: a question that is not a draft is retired instead 
 A question can be meant for practice, for exams, or for both. An exam variant is never public, because a variant students have seen no longer tests whether they understood the practice question.
 
 An exam variant inherits `type`, `level`, `time_seconds`, `coverage`, `misconception` and, for free text, `lines` and `half_points` from the question named in `variant_of` whenever its own file does not set them. Markwise writes a new variant without these fields, so that a change at the parent reaches it; a variant that sets one of them keeps its own value until the field is removed again. Its identifier is the parent's with `-v` and a running number, which is never given twice.
+
+In a shuffled exam the options of every choice question are shuffled per booklet and lettered a, b, c … in the order they are printed. `keep_order: true` keeps them in the order of the file, for options that build on each other, such as "all of the above" or numbers in ascending order.
 
 `single` has exactly one correct option. `multiple` has at least one; one correct option is allowed, so that the number of correct answers cannot be guessed.
 

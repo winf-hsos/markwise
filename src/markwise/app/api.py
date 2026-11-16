@@ -11,8 +11,10 @@ import os
 import sys
 from pathlib import Path
 
-from .. import __version__, assist, booklet, catalog, editing, lifecycle, settings as user_settings
-from ..exam import ANSWER_MODES, Exam, ExamQuestion, ExamSection, exams_of
+from .. import __version__, assist, booklet, catalog, editing, lifecycle, participants, settings as user_settings
+from ..draw import blueprint_counts, draw, redraw
+from ..exam import ANSWER_MODES, SHUFFLE_MODES, BlueprintRow, Exam, ExamQuestion, ExamSection, exams_of
+from ..freeze import FreezeError, freeze, unfreeze
 from ..importer import import_pool
 from ..module import EXAM_PATHS, MODULE_FILE, Module
 from ..pool import LANGUAGES, POOL_FILE, Pool, PoolSettings
@@ -154,7 +156,8 @@ class Api:
         if self._window is None:
             raise Refusal("no_dialogs", "file dialogs only work in the app window")
         import webview
-        types = {"pool": ("Markwise (pool.toml)",), "image": ("Images (*.png;*.svg;*.jpg;*.jpeg)",)}.get(kind, ())
+        types = {"pool": ("Markwise (pool.toml)",), "image": ("Images (*.png;*.svg;*.jpg;*.jpeg)",),
+                 "table": ("Tables (*.csv;*.xlsx;*.txt)",)}.get(kind, ())
         result = self._window.create_file_dialog(webview.FileDialog.OPEN, directory=start or "",
                                                  file_types=(*types, "All files (*.*)"))
         return _norm(result[0]) if result else None
@@ -533,7 +536,7 @@ class Api:
     def _exam_entry(exam: Exam) -> dict:
         return {"path": str(exam.root), "title": exam.title, "date": exam.date, "semester": exam.semester,
                 "language": exam.language, "answers": exam.answers, "questions": len(exam.questions),
-                "points": exam.total_points()}
+                "points": exam.total_points(), "frozen": bool(exam.frozen)}
 
     @_answer
     def list_exams(self, module_path: str) -> list:
@@ -554,12 +557,23 @@ class Api:
         return self._exam_detail(exam)
 
     def _exam_detail(self, exam: Exam) -> dict:
+        # Questions and blueprint rows name their pool by the module's folder, also once the exam is frozen, so that
+        # the page finds them among the pool's questions; what the booklet shows is read from the exam's own copy.
         module = Module.around(exam.root)
         entries = [{"section": item.id, "title": item.title, "note": item.note, "concept": item.concept,
                     "pool": str(module.pool_root(item.pool)) if item.concept else ""} if isinstance(item, ExamSection)
                    else {"pool": str(module.pool_root(item.pool)), "id": item.id, "points": item.points}
                    for item in exam.flat()]
+        counts = blueprint_counts(exam, module)
+        blueprint = [{"pool": str(module.pool_root(row.pool)), "concept": row.concept, "count": row.count,
+                      "level": row.level, "points": row.points, **count} for row, count in zip(exam.blueprint, counts)]
+        frozen = ({"at": exam.frozen.at, "by": exam.frozen.by, "folder": str(exam.root / exam.frozen.folder)}
+                  if exam.frozen else None)
+        people = participants.load(exam)
         return {**self._exam_entry(exam), "examiners": exam.examiners, "entries": entries,
+                "duration": exam.duration, "shuffle": exam.shuffle, "spares": exam.spares, "blueprint": blueprint,
+                "frozen": frozen, "participants": len(people),
+                "participants_file": str(participants.file_of(exam)) if people else "",
                 "findings": [f.to_dict() for f in exam.check(module)], "printed": booklet.printed_files(exam)}
 
     @_answer
@@ -572,6 +586,11 @@ class Api:
         sections as {section, title, note} where they start."""
         exam = Exam.open(exam_path)
         module = Module.around(exam.root)
+        # Freezing fixes the questions, their points and order, the examiners and the shuffling; how the answers
+        # are given and how many spare booklets are printed stay open until printing.
+        fixed = {"title", "date", "language", "examiners", "entries", "duration", "shuffle", "blueprint"}
+        if exam.frozen and fixed & set(fields):
+            raise Refusal("exam_frozen", f"{exam.title} is frozen; unfreeze it to change it")
         if "title" in fields or "date" in fields:
             title = str(fields.get("title", exam.title)).strip()
             if not title:
@@ -590,6 +609,21 @@ class Api:
             exam.answers = fields["answers"]
         if "examiners" in fields:
             exam.examiners = [str(e).strip() for e in fields["examiners"] if str(e).strip()]
+        if "duration" in fields:
+            exam.duration = max(0, int(fields["duration"] or 0))
+        if fields.get("shuffle") in SHUFFLE_MODES:
+            exam.shuffle = fields["shuffle"]
+        if "spares" in fields:
+            exam.spares = max(0, int(fields["spares"] or 0))
+        if "blueprint" in fields:
+            rows = []
+            for row in fields["blueprint"]:
+                if not row.get("concept"):
+                    continue
+                rows.append(BlueprintRow(exam.pool_ref(module, row["pool"]), str(row["concept"]),
+                                         max(0, int(row.get("count") or 0)), str(row.get("level") or ""),
+                                         float(row.get("points") or 0)))
+            exam.blueprint = rows
         if "entries" in fields:
             items: list[ExamQuestion | ExamSection] = []
             for e in fields["entries"]:
@@ -604,6 +638,85 @@ class Api:
         exam.save()
         return self._exam_detail(exam)
 
+    @staticmethod
+    def _open_exam(exam_path: str) -> tuple[Exam, Module]:
+        exam = Exam.open(exam_path)
+        if exam.frozen:
+            raise Refusal("exam_frozen", f"{exam.title} is frozen; unfreeze it to change it")
+        return exam, Module.around(exam.root)
+
+    @_answer
+    def draw_exam(self, exam_path: str, avoid_other_exams: bool = True) -> dict:
+        """Replace the exam's questions by questions drawn by its blueprint; sections stay."""
+        exam, module = self._open_exam(exam_path)
+        if not exam.blueprint:
+            raise Refusal("blueprint_empty", "the exam has no blueprint to draw by")
+        report = draw(exam, module, avoid_other_exams=avoid_other_exams)
+        exam.save()
+        return {**self._exam_detail(exam), "drawn": report.drawn,
+                "shortfalls": [{"concept": exam.blueprint[s.row].concept, "wanted": s.wanted, "found": s.found}
+                               for s in report.shortfalls]}
+
+    @_answer
+    def redraw_question(self, exam_path: str, pool_path: str, qid: str) -> dict:
+        """Swap one question for another of its concept (and the level its blueprint row asks for); its points stay."""
+        exam, module = self._open_exam(exam_path)
+        ref = exam.pool_ref(module, pool_path)
+        index = next((n for n, q in enumerate(exam.questions) if (q.pool, q.id) == (ref, qid)), None)
+        if index is None:
+            raise Refusal("question_not_in_exam", f"{qid} is not in the exam", id=qid)
+        new = redraw(exam, module, index)
+        if new is None:
+            raise Refusal("redraw_none", f"the pool has no other question for the place of {qid}", id=qid)
+        exam.save()
+        return {**self._exam_detail(exam), "old": qid, "new": new.id}
+
+    @_answer
+    def freeze_exam(self, exam_path: str) -> dict:
+        """Copy the exam's questions into its folder; it reads them from there and cannot be changed afterwards."""
+        exam, module = self._open_exam(exam_path)
+        try:
+            report = freeze(exam, module)
+        except FreezeError as exc:
+            raise Refusal(exc.code, str(exc), **exc.params) from None
+        return {**self._exam_detail(exam), "copied": report.questions}
+
+    @_answer
+    def unfreeze_exam(self, exam_path: str) -> dict:
+        exam = Exam.open(exam_path)
+        unfreeze(exam)
+        return self._exam_detail(exam)
+
+    @_answer
+    def preview_participants(self, path: str) -> dict:
+        """The columns of an examination system's export, the columns Markwise takes for what, and its first rows."""
+        try:
+            header, rows = participants.read_table(path)
+        except participants.ParticipantError as exc:
+            raise Refusal(exc.code, str(exc), **exc.params) from None
+        except (OSError, ValueError) as exc:
+            raise Refusal("participants_unreadable", f"{path} cannot be read: {exc}", path=path) from None
+        return {"path": path, "header": header, "rows": rows[:5], "total": len(rows),
+                "columns": participants.guess_columns(header)}
+
+    @_answer
+    def import_participants(self, exam_path: str, path: str, columns: dict) -> dict:
+        """Take the participant list from the export; booklet numbers stay with their student numbers."""
+        exam = Exam.open(exam_path)
+        wanted = {k: str(v) for k, v in (columns or {}).items() if v}
+        try:
+            report = participants.import_file(exam, path, wanted)
+        except participants.ParticipantError as exc:
+            raise Refusal(exc.code, str(exc), **exc.params) from None
+        return {**self._exam_detail(exam), "imported": {"total": report.total, "added": report.added,
+                                                        "kept": report.kept, "removed": report.removed}}
+
+    @_answer
+    def remove_participants(self, exam_path: str) -> dict:
+        exam = Exam.open(exam_path)
+        participants.remove(exam)
+        return self._exam_detail(exam)
+
     @_answer
     def print_exam(self, exam_path: str, booklets: int) -> dict:
         """Typeset the booklets, the answer sheet and the answer key into the exam's print folder."""
@@ -615,16 +728,27 @@ class Api:
         return {**self._exam_detail(exam), "folder": str(printed.folder), "pages_per_booklet": printed.pages_per_booklet}
 
     @_answer
-    def exam_items(self, lang: str, refs: list) -> dict:
+    def exam_items(self, lang: str, refs: list, exam_path: str = "") -> dict:
         """Questions as the booklet shows them, in the exam's language and without the solution, for the exam page:
-        `refs` are [{pool, id}]. A question that cannot be read comes back with `missing`."""
+        `refs` are [{pool, id}]. A question that cannot be read comes back with `missing`. With the exam's path, a
+        frozen exam's questions are read from its own copy."""
         lang = lang if lang in booklet.WORDS else "de"
+        exam = Exam.open(exam_path) if exam_path else None
+        module = Module.around(exam.root) if exam and exam.frozen else None
         pools: dict[str, Pool] = {}
         items = []
         for ref in refs:
             pool_path, qid = str(ref["pool"]), str(ref["id"])
             try:
-                pool = pools.get(pool_path) or pools.setdefault(pool_path, Pool.open(pool_path))
+                if pool_path not in pools:
+                    source = pool_path
+                    if module is not None:
+                        try:
+                            source = exam.pool_root(module, exam.pool_ref(module, pool_path))
+                        except KeyError:
+                            pass
+                    pools[pool_path] = Pool.open(source)
+                pool = pools[pool_path]
                 item = booklet.item_of(pool, qid, lang)
             except (FileNotFoundError, KeyError, ValueError):
                 items.append({"pool": pool_path, "id": qid, "missing": True})

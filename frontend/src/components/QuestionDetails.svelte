@@ -144,7 +144,7 @@
 {/snippet}
 
 <section class="preview-section details-panel">
-  {#if !uses.public || data.type === "free_text"}
+  {#if !uses.public || data.type === "free_text" || (uses.exam && (data.type === "single" || data.type === "multiple"))}
   <div class="form-grid">
     {#if !uses.public}
       <label class="field">
@@ -163,6 +163,9 @@
           onchange={(e) => save({ lines: e.currentTarget.value ? Number(e.currentTarget.value) : null })} /></label>
       <label class="check-line"><input type="checkbox" checked={data.half_points === true}
         onchange={(e) => save({ half_points: e.currentTarget.checked })} />{t("edit.halfPoints")}{@render heritage("half_points")}</label>
+    {:else if uses.exam && (data.type === "single" || data.type === "multiple")}
+      <label class="check-line" title={t("edit.keepOrderHint")}><input type="checkbox" checked={data.keep_order === true}
+        onchange={(e) => save({ keep_order: e.currentTarget.checked || null })} />{t("edit.keepOrder")}</label>
     {/if}
   </div>
   {/if}

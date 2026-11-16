@@ -46,9 +46,10 @@ LiFi Project/pool/              question pool, shareable
 Digitization and Programming/   module folder, access for examiners only
   module.toml                   name, short name, regulations, pools, where new exams go
   01 - Semester/2026-27 - WS/Exam/2027-02-05 - Exam/
-    exam.toml                   frozen: questions, shuffling, weights, examiners
-    participants.csv
-    print/  scans/  results/
+    exam.toml                   blueprint, questions, points, examiners, shuffling; when frozen, when and by whom
+    Fragen/ (Questions/)        the frozen copies of the questions, laid out like a pool
+    Teilnehmende.csv            the participant list with booklet numbers (Participants.csv in English)
+    Druck/ (Print/)  scans/  results/
 ```
 
 The examiner sets up a module once: name and short name (shown in lists and on the printed booklets), the module folder, the pools, the examination regulations (grading profile), and a pattern for where new exams go, so that they follow the examiner's own filing scheme. Markwise finds the exams of a module by looking for `exam.toml` below the module folder. Regulations sit with the module because modules of different degree programmes follow different rules.

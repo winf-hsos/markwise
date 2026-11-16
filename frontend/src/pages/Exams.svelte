@@ -6,6 +6,8 @@
   import MultiSelect from "../components/MultiSelect.svelte";
   import NewExamDialog from "../components/NewExamDialog.svelte";
   import PrintExamDialog from "../components/PrintExamDialog.svelte";
+  import ParticipantsDialog from "../components/ParticipantsDialog.svelte";
+  import { ask } from "../lib/confirm.svelte.js";
   import { call } from "../lib/api.js";
   import { errorText, findingText, t } from "../lib/i18n.svelte.js";
   import { formatDate, formatTime, formatTotal } from "../lib/time.js";
@@ -34,6 +36,13 @@
   let editSaving = $state(0);
   let newOpen = $state(false);
   let printOpen = $state(false);
+  let participantsOpen = $state(false);
+  // A frozen exam reads its questions from its own folder and cannot be changed; only printing stays open.
+  const locked = $derived(Boolean(current?.frozen));
+  function guard() {
+    if (locked) showToast(t("err.exam_frozen"));
+    return locked;
+  }
 
   $effect(() => {
     modulePath;
@@ -152,6 +161,7 @@
   // A new section: the first one opens the exam, so that every question belongs to it; any further one starts at
   // the end and is dragged to where it begins. Titles follow the exam's language: Teil A, Teil B …
   function addSection() {
+    if (guard()) return;
     const list = [...current.entries];
     const count = list.filter((e) => e.section != null).length;
     const title = `${current.language === "en" ? "Part" : "Teil"} ${String.fromCharCode(65 + (count % 26))}`;
@@ -182,6 +192,7 @@
   );
 
   function setConcept(index, value) {
+    if (guard()) return;
     const [pool, concept] = value ? value.split("|") : ["", ""];
     current.entries[index].pool = pool;
     current.entries[index].concept = concept;
@@ -200,6 +211,7 @@
 
   // Title and note are saved when the field is left, so that a reply from the core cannot overwrite typing.
   function setSection(index, field, value) {
+    if (guard()) return;
     current.entries[index][field] = value;
     save({ entries: plainEntries(current.entries) });
   }
@@ -207,6 +219,7 @@
 
   // A new question goes to the end of the section being filled, or else to the end of the exam.
   function add(row) {
+    if (guard()) return;
     const list = [...current.entries];
     const entry = { pool: row.pool, id: row.id, points: suggest(row.time_seconds) };
     const start = filling ? entries.findIndex((e) => e.k === filling.k) : -1;
@@ -221,11 +234,13 @@
   }
 
   function removeAt(index) {
+    if (guard()) return;
     current.entries = current.entries.filter((_, i) => i !== index);
     save({ entries: plainEntries(current.entries) });
   }
 
   function move(index, step) {
+    if (guard()) return;
     const list = [...current.entries];
     const target = index + step;
     if (target < 0 || target >= list.length) return;
@@ -235,6 +250,7 @@
   }
 
   function setPoints(index, value) {
+    if (guard()) return;
     current.entries[index].points = value;
     clearTimeout(saving);
     saving = setTimeout(() => save({ entries: plainEntries(current.entries) }), 400);
@@ -276,6 +292,10 @@
       toggleClosed(line.k);
       return;
     }
+    if (locked) {
+      openLine(line);
+      return;
+    }
     event.preventDefault();
     press(event, { kind: "move", index: line.index, line });
   }
@@ -286,7 +306,7 @@
   let anchor = $state(0); // space above the folded exam, so that the grabbed line stays under the pointer
 
   function pressHandle(event, index) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || guard()) return;
     event.preventDefault();
     press(event, { kind: "move", index });
   }
@@ -297,6 +317,10 @@
     const index = current.entries.findIndex((e) => e.pool === row.pool && e.id === row.id);
     // Let go without moving, the press chooses the question instead of dragging it.
     const pick = key(row.pool, row.id);
+    if (locked) {
+      choose(pick, "picker");
+      return;
+    }
     press(event, index >= 0 ? { kind: "move", index, pick } : { kind: "add", row, pick });
   }
 
@@ -541,7 +565,7 @@
       renderedFor = stamp;
       const wanted = fresh ? refs : refs.filter((r) => !(key(r.pool, r.id) in rendered));
       if (!wanted.length) return;
-      call("exam_items", lang, wanted)
+      call("exam_items", lang, wanted, current.path)
         .then((answer) => {
           if (renderedFor !== stamp) return;
           printWords = answer.words;
@@ -552,6 +576,96 @@
         .catch((err) => showToast(errorText(err)));
     });
   });
+
+  // --- the blueprint: how many questions of which concept and level, and drawing by it ---------------------
+  //
+  // Drawing replaces the exam's questions by questions of the blueprint's concepts; sections stay, and questions
+  // of a concept go into the section about it. A single question can be swapped for another of its concept.
+
+  let avoidOthers = $state(true);
+  let drawing = $state(false);
+  const blueprint = $derived(current?.blueprint ?? []);
+  const wantedCount = $derived(blueprint.reduce((sum, r) => sum + Number(r.count || 0), 0));
+  const conceptName = (pool, id) => concepts.find(([p, c]) => (!pool || p === pool) && c === id)?.[2] ?? id;
+  const plainBlueprint = (list) => list.map((r) => ({ pool: r.pool, concept: r.concept, count: Number(r.count) || 0,
+    level: r.level || "", points: Number(r.points) || 0 }));
+
+  function setRow(index, field, value) {
+    if (guard()) return;
+    const list = plainBlueprint(blueprint);
+    if (field === "concept") [list[index].pool, list[index].concept] = value.split("|");
+    else list[index][field] = value;
+    save({ blueprint: list });
+  }
+
+  function addRow() {
+    if (guard()) return;
+    const free = concepts.find(([p, c]) => !blueprint.some((r) => r.pool === p && r.concept === c)) ?? concepts[0];
+    if (!free) return;
+    save({ blueprint: [...plainBlueprint(blueprint), { pool: free[0], concept: free[1], count: 1, level: "", points: 0 }] });
+  }
+
+  function dropRow(index) {
+    if (guard()) return;
+    save({ blueprint: plainBlueprint(blueprint).filter((_, i) => i !== index) });
+  }
+
+  async function drawExam() {
+    if (guard()) return;
+    if (asked.length && !(await ask({ title: t("blueprint.drawTitle"), message: t("blueprint.drawMessage", { n: asked.length }),
+      action: t("blueprint.draw") }))) return;
+    drawing = true;
+    try {
+      const answer = await call("draw_exam", current.path, avoidOthers);
+      current = answer;
+      const short = answer.shortfalls.map((f) => `${conceptName("", f.concept)} ${f.found}/${f.wanted}`).join(", ");
+      showToast(short ? t("blueprint.drawnShort", { n: answer.drawn, short }) : t("blueprint.drawn", { n: answer.drawn }));
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      drawing = false;
+    }
+  }
+
+  async function redrawQuestion(entry) {
+    if (guard()) return;
+    try {
+      const answer = await call("redraw_question", current.path, entry.pool, entry.id);
+      current = answer;
+      showToast(t("blueprint.redrawn", { old: answer.old, new: answer.new }));
+      markLanded(key(entry.pool, answer.new));
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  }
+
+  // --- freezing: the questions as they are now go into the exam folder -----------------------------------
+
+  let freezing = $state(false);
+  async function freezeExam() {
+    if (!(await ask({ title: t("freeze.title"), message: t("freeze.message"), action: t("freeze.action") }))) return;
+    freezing = true;
+    try {
+      const answer = await call("freeze_exam", current.path);
+      current = answer;
+      showToast(t("freeze.done", { n: answer.copied }));
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      freezing = false;
+    }
+  }
+
+  async function unfreezeExam() {
+    if (!(await ask({ title: t("freeze.undoTitle"), message: t("freeze.undoMessage"), action: t("freeze.undo"),
+      danger: true }))) return;
+    try {
+      current = await call("unfreeze_exam", current.path);
+      showToast(t("freeze.undone"));
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  }
 
   // --- the answering time of a question, set from the exam ----------------------------------------
   //
@@ -708,9 +822,21 @@
         <span class="tag">{current.semester}</span>
         <span class="spacer"></span>
         <button class="btn ghost" onclick={() => call("reveal", current.path).catch((err) => showToast(errorText(err)))}><Icon name="folder" />{t("modules.reveal")}</button>
+        <span class="freeze-tools" data-tour="exam-freeze">
+          {#if locked}
+            <span class="tag ok" title={t("freeze.frozenHint", { folder: current.frozen.folder })}><Icon name="lock" />{t("freeze.frozenTag", { date: formatDate(current.frozen.at) })}</span>
+            <button class="btn ghost" onclick={unfreezeExam}>{t("freeze.undo")}</button>
+          {:else}
+            <button class="btn ghost" title={t("freeze.hint")} disabled={freezing || !asked.length} onclick={freezeExam}><Icon name="lock" />{t("freeze.action")}</button>
+          {/if}
+        </span>
         <button class="btn primary" data-tour="exam-print" onclick={() => (printOpen = true)}><Icon name="print" />{t("exams.print")}</button>
       </header>
+      {#if locked}
+        <p class="frozen-note"><Icon name="lock" />{t("freeze.note", { date: formatDate(current.frozen.at), by: current.frozen.by || "—" })}</p>
+      {/if}
       <PrintExamDialog bind:open={printOpen} exam={current} onprinted={(exam) => (current = exam)} />
+      <ParticipantsDialog bind:open={participantsOpen} exam={current} module={modulePath} onchanged={(exam) => (current = exam)} />
       <Dialog bind:open={previewOpen} title={previewing ? t("exams.previewTitle", { id: previewing.data.id }) : ""} wide>
         {#if previewing}
           <QuestionPreview question={previewing} variants={rows.get(key(previewing.pool, previewing.data.id))?.variants ?? []}
@@ -720,14 +846,14 @@
 
       <div class="exam-settings" data-tour="exam-settings">
         <label class="field" title={t("exams.renameHint")}><span>{t("exams.examTitle")}</span>
-          <input class="input" value={current.title} onchange={(e) => saveSetting("title", e.currentTarget.value, e.currentTarget)} /></label>
+          <input class="input" value={current.title} disabled={locked} onchange={(e) => saveSetting("title", e.currentTarget.value, e.currentTarget)} /></label>
         <label class="field" title={t("exams.renameHint")}><span>{t("exams.date")}</span>
-          <input class="input" type="date" value={current.date} onchange={(e) => saveSetting("date", e.currentTarget.value, e.currentTarget)} /></label>
+          <input class="input" type="date" value={current.date} disabled={locked} onchange={(e) => saveSetting("date", e.currentTarget.value, e.currentTarget)} /></label>
         {#if languages.length > 1}
           <div class="field">
             <span>{t("exams.language")}</span>
             <div class="seg" role="group">
-              {#each languages as l}<button type="button" class:on={current.language === l} onclick={() => saveSetting("language", l)}>{l === "de" ? "Deutsch" : "English"}</button>{/each}
+              {#each languages as l}<button type="button" class:on={current.language === l} disabled={locked} onclick={() => saveSetting("language", l)}>{l === "de" ? "Deutsch" : "English"}</button>{/each}
             </div>
           </div>
         {/if}
@@ -740,8 +866,59 @@
           </div>
         </div>
         <label class="field grow"><span>{t("exams.examiners")}</span>
-          <input class="input" value={current.examiners.join(", ")} placeholder={t("exams.examinersPlaceholder")}
+          <input class="input" value={current.examiners.join(", ")} placeholder={t("exams.examinersPlaceholder")} disabled={locked}
             onchange={(e) => saveSetting("examiners", e.currentTarget.value.split(","))} /></label>
+        <label class="field" title={t("exams.durationHint")}><span>{t("exams.duration")}</span>
+          <span class="with-unit"><input class="input input-small" type="number" min="0" step="5" value={current.duration || ""} disabled={locked}
+            placeholder="–" onchange={(e) => saveSetting("duration", Number(e.currentTarget.value) || 0, e.currentTarget)} /><span>{t("exams.minutes")}</span></span></label>
+        <label class="field" data-tour="exam-shuffle"><span>{t("exams.shuffle")}</span>
+          <select class="select" value={current.shuffle} disabled={locked} title={t(`exams.shuffle.${current.shuffle}Hint`)}
+            onchange={(e) => saveSetting("shuffle", e.currentTarget.value, e.currentTarget)}>
+            {#each ["none", "groups", "individual", "options"] as mode}<option value={mode}>{t(`exams.shuffle.${mode}`)}</option>{/each}
+          </select></label>
+        <div class="field" data-tour="exam-participants">
+          <span>{t("exams.participants")}</span>
+          <button type="button" class="btn" title={t("participants.lead")} onclick={() => (participantsOpen = true)}>
+            <Icon name="upload" />{current.participants ? t("exams.participantsCount", { n: current.participants }) : t("exams.participantsNone")}</button>
+        </div>
+      </div>
+
+      <div class="exam-blueprint" data-tour="exam-blueprint">
+        <div class="blueprint-head">
+          <b>{t("blueprint.title")}</b>
+          <span class="hint">{blueprint.length ? t("blueprint.summary", { n: wantedCount }) : t("blueprint.none")}</span>
+          <span class="spacer"></span>
+          <button class="btn btn-small ghost" disabled={locked || !concepts.length} onclick={addRow}><Icon name="plus" />{t("blueprint.addRow")}</button>
+          {#if blueprint.length}
+            <label class="check-line" title={t("blueprint.avoidHint")}><input type="checkbox" bind:checked={avoidOthers} disabled={locked} />{t("blueprint.avoid")}</label>
+            <button class="btn btn-small primary" disabled={locked || drawing} onclick={drawExam}><Icon name="wand" />{t("blueprint.draw")}</button>
+          {/if}
+        </div>
+        {#if blueprint.length}
+          <table class="blueprint-rows">
+            <thead><tr><th>{t("q.meta.concept")}</th><th>{t("q.meta.level")}</th><th>{t("blueprint.count")}</th><th>{t("blueprint.points")}</th><th>{t("blueprint.has")}</th><th></th></tr></thead>
+            <tbody>
+              {#each blueprint as row, i (i)}
+                <tr class:off={row.has !== row.count}>
+                  <td><select class="select select-small" value={`${row.pool}|${row.concept}`} disabled={locked} onchange={(e) => setRow(i, "concept", e.currentTarget.value)}>
+                    {#if !concepts.some(([p, c]) => p === row.pool && c === row.concept)}<option value={`${row.pool}|${row.concept}`}>{row.concept}</option>{/if}
+                    {#each concepts as [pool, id, name] (pool + id)}<option value={`${pool}|${id}`}>{name}</option>{/each}
+                  </select></td>
+                  <td><select class="select select-small" value={row.level} disabled={locked} onchange={(e) => setRow(i, "level", e.currentTarget.value)}>
+                    <option value="">{t("blueprint.anyLevel")}</option>
+                    {#each LEVEL_OPTIONS as o}<option value={o.value}>{o.label}</option>{/each}
+                  </select></td>
+                  <td><input class="input input-small" type="number" min="0" step="1" value={row.count} disabled={locked}
+                    onchange={(e) => setRow(i, "count", Number(e.currentTarget.value) || 0)} /></td>
+                  <td><input class="input input-small" type="number" min="0" step="0.5" value={row.points || ""} placeholder={t("blueprint.fromTime")} disabled={locked}
+                    title={t("blueprint.pointsHint")} onchange={(e) => setRow(i, "points", Number(e.currentTarget.value) || 0)} /></td>
+                  <td class="blueprint-has" title={t("blueprint.hasHint", { available: row.available })}>{t("blueprint.hasOf", { has: row.has, count: row.count, available: row.available })}</td>
+                  <td><button class="icon-btn small-icon danger" title={t("blueprint.removeRow")} aria-label={t("blueprint.removeRow")} disabled={locked} onclick={() => dropRow(i)}><Icon name="remove" /></button></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
       </div>
 
       <div class="exam-totals" data-tour="exam-totals">
@@ -817,9 +994,9 @@
                 <button class="icon-btn small-icon" title={t("exams.preview")} aria-label={t("exams.preview")} onclick={() => previewQuestion(q.pool, q.id)}><Icon name="eye" /></button>
                 <button class="icon-btn small-icon" title={t("exams.edit")} aria-label={t("exams.edit")} onclick={() => editQuestion(q.pool, q.id)}><Icon name="edit" /></button>
                 {#if added}
-                  <button class="icon-btn small-icon picker-take" title={t("exams.remove")} aria-label={t("exams.remove")} onclick={() => removeRow(q)}><Icon name="remove" /></button>
+                  <button class="icon-btn small-icon picker-take" title={t("exams.remove")} aria-label={t("exams.remove")} disabled={locked} onclick={() => removeRow(q)}><Icon name="remove" /></button>
                 {:else}
-                  <button class="icon-btn small-icon picker-add" title={t("exams.add")} aria-label={t("exams.add")} onclick={() => add(q)}><Icon name="plus" /></button>
+                  <button class="icon-btn small-icon picker-add" title={t("exams.add")} aria-label={t("exams.add")} disabled={locked} onclick={() => add(q)}><Icon name="plus" /></button>
                 {/if}
               </div>
             {/each}
@@ -830,7 +1007,7 @@
             <span>{drag ? t("exams.dragHint") : outline ? t("exams.outlineHint") : t("exams.content")}</span>
             {#if !drag}
               <span class="pane-actions">
-                <button class="btn btn-small ghost" data-tour="exam-section" title={t("exams.addSectionHint")} onclick={addSection}><Icon name="plus" />{t("exams.addSection")}</button>
+                <button class="btn btn-small ghost" data-tour="exam-section" title={t("exams.addSectionHint")} disabled={locked} onclick={addSection}><Icon name="plus" />{t("exams.addSection")}</button>
                 {#if !outline}
                   <button class="icon-btn small-icon" class:on={brief} aria-pressed={brief} title={t(brief ? "exams.showAnswers" : "exams.hideAnswers")}
                     aria-label={t(brief ? "exams.showAnswers" : "exams.hideAnswers")} onclick={() => showBrief(!brief)}><Icon name={brief ? "unfold" : "fold"} /></button>
@@ -881,7 +1058,7 @@
                     onpointerdown={(e) => pressHandle(e, i)} onkeydown={(e) => onHandleKey(e, i)}><Icon name="grip" /></button>
                   <button class="fold-toggle" class:shut aria-expanded={!shut} title={t(shut ? "exams.openSection" : "exams.closeSection")}
                     aria-label={t(shut ? "exams.openSection" : "exams.closeSection")} onclick={() => toggleClosed(entry.k)}><Icon name="chevron" /></button>
-                  <input class="section-title" value={entry.title} placeholder={t("exams.sectionTitle")} aria-label={t("exams.sectionTitle")}
+                  <input class="section-title" value={entry.title} disabled={locked} placeholder={t("exams.sectionTitle")} aria-label={t("exams.sectionTitle")}
                     onchange={(e) => setSection(i, "title", e.currentTarget.value.trim())} />
                   {#if sum}<span class="section-sum">{t(sum.count === 1 ? "exams.question1" : "exams.questionsN", { n: sum.count })} · {formatPoints(sum.points)} {t("exams.points")}{#if sum.seconds} · {formatTotal(sum.seconds)}{/if}</span>{/if}
                   <button class="icon-btn small-icon" class:on={fillingKey === entry.k} aria-pressed={fillingKey === entry.k}
@@ -890,9 +1067,9 @@
                 </div>
                 {#if !shut}
                   <div class="section-more">
-                    <input class="section-note" value={entry.note} placeholder={t("exams.sectionNote")} aria-label={t("exams.sectionNote")}
+                    <input class="section-note" value={entry.note} disabled={locked} placeholder={t("exams.sectionNote")} aria-label={t("exams.sectionNote")}
                       onchange={(e) => setSection(i, "note", e.currentTarget.value.trim())} />
-                    <select class="select select-small section-concept" aria-label={t("exams.sectionConcept")} title={t("exams.sectionConceptHint")}
+                    <select class="select select-small section-concept" disabled={locked} aria-label={t("exams.sectionConcept")} title={t("exams.sectionConceptHint")}
                       value={entry.concept ? `${entry.pool}|${entry.concept}` : ""} onchange={(e) => setConcept(i, e.currentTarget.value)}>
                       <option value="">{t("exams.noConcept")}</option>
                       {#each concepts as [pool, id, name] (pool + id)}<option value={`${pool}|${id}`}>{name}</option>{/each}
@@ -922,14 +1099,15 @@
                     onchoose={(level) => setLevel(i, level)} />{/if}
                   {#if entry.row}<TimePick seconds={entry.row.time_seconds} title={entry.id} onchoose={(s) => setTime(i, s)} />{/if}
                   <label class="entry-points" title={t("exams.pointsHint")}>
-                    <input class="input" type="number" min="0.5" step="0.5" value={entry.points}
+                    <input class="input" type="number" min="0.5" step="0.5" value={entry.points} disabled={locked}
                       oninput={(e) => setPoints(i, Number(e.currentTarget.value))} aria-label={t("exams.points")} />
                     <span>{t("exams.pointsShort")}</span>
                   </label>
                   <span class="entry-tools">
                     <button class="icon-btn small-icon" title={t("exams.preview")} aria-label={t("exams.preview")} disabled={!entry.row} onclick={() => previewQuestion(entry.pool, entry.id)}><Icon name="eye" /></button>
                     <button class="icon-btn small-icon" title={t("exams.edit")} aria-label={t("exams.edit")} disabled={!entry.row} onclick={() => editQuestion(entry.pool, entry.id)}><Icon name="edit" /></button>
-                    <button class="icon-btn small-icon danger" title={t("exams.remove")} aria-label={t("exams.remove")} onclick={() => removeAt(i)}><Icon name="remove" /></button>
+                    <button class="icon-btn small-icon" title={t("blueprint.redraw")} aria-label={t("blueprint.redraw")} disabled={locked || !entry.row} onclick={() => redrawQuestion(entry)}><Icon name="refresh" /></button>
+                    <button class="icon-btn small-icon danger" title={t("exams.remove")} aria-label={t("exams.remove")} disabled={locked} onclick={() => removeAt(i)}><Icon name="remove" /></button>
                   </span>
                 </div>
                 {#each findingsFor(entry.id) as f}<span class="entry-finding {f.severity}">{findingText(f)}</span>{/each}
@@ -971,7 +1149,7 @@
         {#each exams as exam (exam.path)}
           <button class="row-item exam-row" onclick={() => openExam(exam.path)}>
             <div class="text">
-              <b>{exam.title}</b>
+              <b>{exam.title}{#if exam.frozen}{" "}<span class="tag ok"><Icon name="lock" />{t("freeze.tag")}</span>{/if}</b>
               <span class="hint">{formatDate(exam.date)} · {exam.semester} · {exam.language === "de" ? "Deutsch" : "English"} · {t(`exams.answers.${exam.answers}`)}</span>
             </div>
             <span class="muted">{t(exam.questions === 1 ? "exams.countOne" : "exams.count", { n: exam.questions, points: exam.points.toLocaleString(undefined, { maximumFractionDigits: 1 }) })}</span>
