@@ -5,3 +5,8 @@ __pycache__/
 frontend/node_modules/
 # Local working files: generated sheets, scans and other output never go into the repository.
 /work/
+# Installer builds (tools/build_installer.py)
+/build/
+/dist/
+/packaging/version.txt
+/build-log.txt

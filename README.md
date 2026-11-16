@@ -26,7 +26,24 @@ Markwise runs natively on Windows, needs neither Linux nor LaTeX, and is meant t
 
 ## Installation
 
-From the end of November 2026 there will be an installer that sets Markwise up in your own Windows account, without administrator rights, with an entry in the Start menu. Until then Markwise runs from a copy of this repository with Python 3.12 or newer:
+### With the installer
+
+`Markwise-Setup-<version>.exe` sets Markwise up in your own Windows account, in `%LOCALAPPDATA%\Programs\Markwise`, without administrator rights and without Python, with an entry in the Start menu (and on the desktop, if you like). Markwise needs the WebView2 runtime, which is part of Windows 11. Installing a newer version over an older one replaces the program and keeps your settings, which live in `%APPDATA%\Markwise`, and the API key in the Windows credential store. Uninstalling (Settings, Apps) removes only the program; pools, modules and exams are never touched.
+
+The installer contains the app window only. The command line, used by scripts and agents, comes with the installation from the repository below.
+
+To build the installer, in a copy of the repository with the development tools:
+
+```
+.venv\Scripts\python -m pip install -e .[build]
+.venv\Scripts\python tools\build_installer.py
+```
+
+This builds the interface, then the app with PyInstaller into `dist\Markwise`, and, if Inno Setup 6 is installed, the setup file `dist\Markwise-Setup-<version>.exe` from `packaging\markwise.iss`. Without Inno Setup, the folder `dist\Markwise` can be copied to the other computer as it is and started with `Markwise.exe`.
+
+### From the repository
+
+Markwise also runs from a copy of this repository with Python 3.12 or newer:
 
 ```
 git clone https://github.com/winf-hsos/markwise.git C:\code\markwise
@@ -551,7 +568,6 @@ Print the filled sheets without scaling and scan them as above; this tests print
 
 | What | Planned for |
 |---|---|
-| Installer for a second computer | 27 Nov 2026 |
 | Reading scans, deciding doubtful cases, grading multiple-choice exams | early December 2026 |
 | Item analysis, exports for the examinations office, inspection copies | 15 Jan 2027 |
 | Marking free-text answers on screen; more help from a language model (drafting expected answers, other providers and local models) | after the first exams in early 2027 |

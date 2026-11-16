@@ -24,6 +24,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pyyaml>=6"]  # PyYAML only to test that YAML 1.1 readers agree
+build = ["pyinstaller>=6.10"]  # tools/build_installer.py
 
 [project.scripts]
 markwise = "markwise.cli:main"

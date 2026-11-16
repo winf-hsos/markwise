@@ -54,14 +54,16 @@ def start_menu_folder() -> Path:
 
 
 def create_shortcut(folder: Path | None = None) -> Path:
-    """A Start menu entry that opens the window without a console (pythonw.exe -m markwise.app)."""
+    """A Start menu entry that opens the window without a console: pythonw.exe -m markwise.app, or Markwise.exe in
+    the installed app."""
     if sys.platform != "win32":
         raise OSError("the shortcut is for Windows only")
     folder = folder or start_menu_folder()
     folder.mkdir(parents=True, exist_ok=True)
     link = folder / "Markwise.lnk"
+    frozen = getattr(sys, "frozen", False)
     pythonw = Path(sys.executable).with_name("pythonw.exe")
-    target = pythonw if pythonw.exists() else Path(sys.executable)
+    target = Path(sys.executable) if frozen or not pythonw.exists() else pythonw
 
     def ps(value: str) -> str:
         return "'" + value.replace("'", "''") + "'"
@@ -69,7 +71,7 @@ def create_shortcut(folder: Path | None = None) -> Path:
     script = (
         "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(" + ps(str(link)) + ");"
         "$s.TargetPath = " + ps(str(target)) + ";"
-        "$s.Arguments = '-m markwise.app';"
+        "$s.Arguments = " + ("''" if frozen else "'-m markwise.app'") + ";"
         "$s.WorkingDirectory = " + ps(str(Path.home())) + ";"
         "$s.IconLocation = " + ps(str(ICON)) + ";"
         "$s.Description = 'Markwise: Papierklausuren';"

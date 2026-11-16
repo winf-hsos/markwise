@@ -1,0 +1,50 @@
+"""Entry point of the installed app: Markwise.exe opens the window. The command line stays with `pip install`.
+
+`Markwise.exe --selftest <folder>` instead typesets an invented exam in that folder and writes `selftest.txt` there,
+to check on another computer that the installed app can print, without opening the window.
+"""
+
+import sys
+from pathlib import Path
+
+
+def selftest(folder: Path) -> None:
+    import traceback
+
+    report = folder / "selftest.txt"
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        from markwise import __version__, booklet, yamlio
+        from markwise.exam import Exam
+        from markwise.module import Module
+        from markwise.pool import Pool, PoolSettings
+
+        pool = Pool.create(folder / "pool", PoolSettings(name="Selftest", languages=["de"], concepts={"t": {"name": "T"}}))
+        for n in range(1, 3):
+            path = pool.path_for("t", f"t-{n:03d}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            yamlio.dump({"id": f"t-{n:03d}", "concept": "t", "type": "single", "level": "remember", "time_seconds": 60,
+                         "status": "released", "public": False, "exam": True, "stem": {"de": f"Frage $x^{n}$?"},
+                         "options": [{"id": c, "text": {"de": f"Antwort {c}"}, "correct": c == "a"} for c in "abcd"]},
+                        path)
+        module = Module.create(folder / "module", "Selbsttest", "ST", pools=[pool.root])
+        exam = Exam.create(module, "Selbsttest", "2027-01-01", "de", "inline", author="")
+        for n in range(1, 3):
+            exam.add(module, pool.root, f"t-{n:03d}")
+        exam.examiners = ["A", "B"]
+        exam.shuffle, exam.seed = "groups", 1
+        exam.save()
+        printed = booklet.print_exam(exam, booklets=2)
+        report.write_text(f"ok markwise {__version__}: {printed.booklets} booklets, {printed.pages_per_booklet} pages "
+                          f"each, {', '.join(p.name for p in printed.files)}\n", encoding="utf-8")
+    except Exception:  # noqa: BLE001 (the report is the point)
+        report.write_text("failed\n" + traceback.format_exc(), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--selftest":
+        selftest(Path(sys.argv[2]))
+    else:
+        from markwise.app import run
+
+        run()
