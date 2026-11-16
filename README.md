@@ -39,7 +39,7 @@ To build the installer, in a copy of the repository with the development tools:
 .venv\Scripts\python tools\build_installer.py
 ```
 
-This builds the interface, then the app with PyInstaller into `dist\Markwise`, and, if Inno Setup 6 is installed, the setup file `dist\Markwise-Setup-<version>.exe` from `packaging\markwise.iss`. Without Inno Setup, the folder `dist\Markwise` can be copied to the other computer as it is and started with `Markwise.exe`.
+This builds the interface, then the app with PyInstaller into `dist\Markwise`, and, if Inno Setup 6 is installed, the setup file `dist\Markwise-Setup-<version>.exe` from `packaging\markwise.iss`. Without Inno Setup, the folder `dist\Markwise` can be copied to the other computer as it is and started with `Markwise.exe`. On the other computer, `Markwise.exe --selftest <folder>` typesets an invented exam in that folder without opening the window and writes `selftest.txt` there, which says `ok` or why printing failed.
 
 ### From the repository
 
