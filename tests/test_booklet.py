@@ -59,9 +59,11 @@ def _tick(img, layout, box):
 def _read_back(printed, scanned):
     """Tick the student number 0420 and every other box, then read each page: what comes back must be what was ticked."""
     layout_file = printed.folder / booklet.LAYOUT_FILE
+    booklets = json.loads(layout_file.read_text(encoding="utf-8"))["booklets"]
     for n, img in enumerate(_pages(scanned)):
         page = n % printed.pages_per_booklet + 1
-        layout = booklet.page_layout(layout_file, page)
+        info = booklets[n // printed.pages_per_booklet]
+        layout = booklet.page_layout(layout_file, page, info["variant"], student=not info["personal"])
         ticked = set()
         for i, box in enumerate(layout.boxes):
             wanted = (box.digit == int("0420"[box.digit_position]) if box.digit_position is not None and box.digit_position < 4
@@ -71,8 +73,8 @@ def _read_back(printed, scanned):
                 ticked.add(box.id)
         result = read_page_image(img, layout, page_index=n, dpi=DPI)
         assert {b.id for b in result.boxes if b.state == TICKED} == ticked
-        assert f"page={page};bk={n // printed.pages_per_booklet + 1:03d}" in result.qr_text
-        if page == 1:
+        assert f"var={info['variant']};page={page};bk={info['booklet']}" in result.qr_text
+        if page == 1 and not info["personal"]:
             assert result.student_number.startswith("0420")
 
 
@@ -82,8 +84,10 @@ def test_the_booklet_with_boxes_below_the_questions_reads_back(exam):
     assert names == ["Exam booklet with answers.pdf", "layout.json", "Answer key.pdf"]
     assert printed.pages_per_booklet % 2 == 0
     layout = json.loads((printed.folder / booklet.LAYOUT_FILE).read_text(encoding="utf-8"))
-    kinds = {b["kind"] for b in layout["boxes"]}
-    assert kinds == {"student", "answer", "points"} and layout["booklets"] == 2
+    kinds = {b["kind"] for b in layout["variants"]["0"]["boxes"] + layout["student"]}
+    assert kinds == {"student", "answer", "points"}
+    assert layout["booklets"] == [{"booklet": "001", "variant": 0, "personal": False},
+                                  {"booklet": "002", "variant": 0, "personal": False}]
     assert pymupdf.open(printed.folder / names[0]).page_count == 2 * printed.pages_per_booklet
     _read_back(printed, printed.folder / names[0])
 
@@ -157,3 +161,56 @@ def test_sections_head_their_questions_in_the_booklet_and_the_key(exam):
     assert pages.index("Part A") < pages.index("Question 1") < pages.index("Part B") < pages.index("Question 2")
     assert "Empty part" not in text
     assert "Part B 2 points" in text  # the cover lists the parts with their points
+
+
+@pytest.fixture
+def shuffled(tmp_path):
+    from markwise import participants
+    from test_draw import make_pool, question
+    make_pool(tmp_path / "pool", [question(f"al-{n:03d}", "alpha") for n in range(1, 7)])
+    module = Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
+    exam = Exam.create(module, "Shuffled", "2027-01-21", "de", "inline", author="")
+    for n in range(1, 7):
+        exam.add(module, tmp_path / "pool", f"al-{n:03d}")
+    exam.shuffle, exam.seed, exam.spares = "groups", 7, 1
+    exam.save()
+    export = tmp_path / "export.csv"
+    export.write_text("Matrikelnummer;Name;Vorname\n1000003;Zett;Ida\n1000001;Ahrens;Bo\n1000002;Meyer;Cem\n",
+                      encoding="utf-8")
+    participants.import_file(exam, export)
+    return exam
+
+
+def test_shuffled_personalised_booklets_read_back_with_their_own_order(shuffled):
+    printed = booklet.print_exam(shuffled)
+    layout = json.loads((printed.folder / booklet.LAYOUT_FILE).read_text(encoding="utf-8"))
+    # three participants in the order of their names, then one spare; groups A to D
+    assert [(b["booklet"], b["variant"], b["personal"]) for b in layout["booklets"]] == [
+        ("001", 1, True), ("002", 2, True), ("003", 3, True), ("004", 4, False)]
+    orders = {v: [q["id"] for q in data["questions"]] for v, data in layout["variants"].items()}
+    assert len({tuple(o) for o in orders.values()}) > 1 and all(sorted(o) == sorted(orders["1"]) for o in orders.values())
+    assert "Zett" not in json.dumps(layout)  # names stay in the participant list
+    pdf = pymupdf.open(printed.folder / "Klausurheft mit Antworten.pdf")
+    first_pages = [" ".join(pdf[n * printed.pages_per_booklet].get_text().split()) for n in range(4)]
+    assert "Bo Ahrens" in first_pages[0] and "1000001" in first_pages[0] and "Gruppe A" in first_pages[0]
+    assert "Ida Zett" in first_pages[2] and "Gruppe D" in first_pages[3] and "Matrikelnummer" in first_pages[3]
+    _read_back(printed, printed.folder / "Klausurheft mit Antworten.pdf")
+    key = " ".join(" ".join(p.get_text() for p in pymupdf.open(printed.folder / "Lösungsschlüssel.pdf")).split())
+    assert "Richtige Antworten je Gruppe" in key and "Gruppe D" in key
+    # each group's key letters are where that group shows the correct option (always option a in the pool)
+    for v, data in layout["variants"].items():
+        shown = [next(letter for letter, oid in q["options"].items() if oid == "a") for q in data["questions"]]
+        row = " ".join(f"{n} {letter}" for n, letter in enumerate(shown, 1))
+        assert row in key
+
+
+def test_with_an_answer_sheet_each_shuffled_booklet_gets_its_question_booklet(shuffled):
+    shuffled.answers, shuffled.shuffle = "sheet", "individual"
+    shuffled.save()
+    printed = booklet.print_exam(shuffled)
+    booklets = pymupdf.open(printed.folder / "Klausurheft.pdf")
+    footers = " ".join(" ".join(p.get_text().split()) for p in booklets)
+    assert all(f"Heft {n:03d}" in footers for n in range(1, 5))
+    starts = [i for i, p in enumerate(booklets) if "Shuffled" in p.get_text() and "Datum" in p.get_text()]
+    assert len(starts) == 4 and all(i % 2 == 0 for i in starts)  # each booklet starts on a right-hand page
+    _read_back(printed, printed.folder / "Antwortbogen.pdf")

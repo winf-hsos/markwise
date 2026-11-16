@@ -6,6 +6,12 @@ first page of each booklet also carries the tick grid for the student number. Ev
 marker. After typesetting, Typst reports where each marker landed, so the positions the scan reader looks at come
 from the typeset booklet itself, whatever the length of the questions. They are written to `layout.json` next to
 the PDFs.
+
+With shuffling (see `shuffle`) the booklets differ in the order of questions and options. Each variant is typeset
+once to learn its length and its box positions; then all booklets are typeset together, each padded to the same
+even number of pages, so that the reader can tell page and booklet from the place in the scan alone. With a
+participant list (see `participants`) every listed participant gets a booklet with name and student number on its
+first page instead of the grid for the student number; the spare booklets after them keep the grid.
 """
 
 from __future__ import annotations
@@ -14,14 +20,16 @@ import json
 import re
 import shutil
 import tempfile
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import typst
 
+from . import participants as participant_list
 from .exam import Exam
 from .module import Module
 from .pool import Pool
+from .shuffle import LETTERS, Variant, label as variant_label, make_variant, variant_of_booklet
 from .sheet.layout import BoxSpec, Layout, Rect, SheetParams
 from .sheet.qr import encode_payload, qr_svg
 from .sheet.render import PEN_HINT, example_marks
@@ -65,7 +73,10 @@ WORDS = {
         "answers": "Antworten", "free_text_here": "Antwort zu Aufgabe {n} im Antwortbogen.",
         "examiners_only": "Nur für Prüfende", "key": "Lösungsschlüssel", "correct": "richtig",
         "expected": "Erwartete Antwort", "marking": "Hinweise zur Bewertung", "not_scanned": "wird nicht gescannt",
-        "fold": "bitte nicht knicken",
+        "fold": "bitte nicht knicken", "group": "Gruppe",
+        "personal_note": "Dieses Heft ist für Sie bestimmt. Prüfen Sie bitte Name und Matrikelnummer und melden Sie "
+                         "sich, wenn etwas nicht stimmt.",
+        "variant_keys": "Richtige Antworten je Heft", "variant_keys_groups": "Richtige Antworten je Gruppe",
     },
     "en": {
         "question": "Question", "points": "points", "point": "point", "date": "Date", "time": "Time",
@@ -83,7 +94,10 @@ WORDS = {
         "answers": "Answers", "free_text_here": "Answer question {n} on the answer sheet.",
         "examiners_only": "Examiners only", "key": "Answer key", "correct": "correct",
         "expected": "Expected answer", "marking": "Marking notes", "not_scanned": "not scanned",
-        "fold": "please do not fold",
+        "fold": "please do not fold", "group": "Group",
+        "personal_note": "This booklet is meant for you. Please check your name and student number, and speak up if "
+                         "something is wrong.",
+        "variant_keys": "Correct answers per booklet", "variant_keys_groups": "Correct answers per group",
     },
 }
 
@@ -116,6 +130,7 @@ class Item:
     half_points: bool = False
     expected: str = ""
     marking_notes: str = ""
+    keep_order: bool = False  # the options are never shuffled
 
 
 def _pick(value, lang: str) -> str:
@@ -130,7 +145,7 @@ def items_of(exam: Exam, module: Module) -> list[Item]:
                            count=len(errors))
     if not exam.questions:
         raise BookletError("booklet_empty", "the exam has no questions")
-    return [item_of(Pool.open(module.pool_root(entry.pool)), entry.id, exam.language, number, entry.points)
+    return [item_of(exam.open_pool(module, entry.pool), entry.id, exam.language, number, entry.points)
             for number, entry in enumerate(exam.questions, 1)]
 
 
@@ -145,8 +160,25 @@ def item_of(pool: Pool, qid: str, lang: str, number: int = 0, points: float = 0)
         code=_pick(q.get("code"), lang), code_language=str(q.get("code_language") or ""), figures=figures,
         image_columns=q.image_columns, options=options, lines=int(q.get("lines") or 8),
         half_points=q.get("half_points") is True, expected=_pick(q.get("expected"), lang),
-        marking_notes=_pick(q.get("marking_notes"), lang),
+        marking_notes=_pick(q.get("marking_notes"), lang), keep_order=q.get("keep_order") is True,
     )
+
+
+def variant_items(items: list[Item], variant: Variant) -> list[Item]:
+    """The questions in the order of a variant, numbered by their place, with their options in the variant's order
+    and lettered a, b, c … as shown; `orig` keeps each option's identifier."""
+    out = []
+    for place, index in enumerate(variant.order):
+        item = items[index]
+        by_id = {o["id"]: o for o in item.options}
+        options = [{**by_id[oid], "id": LETTERS[k], "orig": oid} for k, oid in enumerate(variant.options[place])]
+        out.append(replace(item, number=place + 1, options=options))
+    return out
+
+
+def variant_for(exam: Exam, items: list[Item], number: int) -> Variant:
+    return make_variant(exam.shuffle, exam.seed, number, [[o["id"] for o in i.options] for i in items],
+                        [i.keep_order for i in items], exam.section_of)
 
 
 # --- Markdown to Typst ---------------------------------------------------------------------
@@ -335,7 +367,10 @@ def _how_to_tick(words: dict) -> str:
 
 def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note: str) -> str:
     total = sum(i.points for i in items)
-    facts = [(words["date"], exam.date), (words["total"], f"{total:g}")]
+    facts = [(words["date"], exam.date)]
+    if exam.duration:
+        facts.append((words["time"], f"{exam.duration} {words['minutes']}"))
+    facts.append((words["total"], f"{total:g}"))
     if exam.examiners:
         facts.append((words["examiners"], ", ".join(exam.examiners)))
     # The parts of the exam with their points, so that the students can plan their time.
@@ -347,8 +382,6 @@ def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note
         f"#text(size: 9pt, fill: luma(35%), {_s(module.name)})\n\n"
         f"#text(size: 18pt, weight: \"bold\", {_s(exam.title)})\n\n"
         f"#grid(columns: 2, column-gutter: 6mm, row-gutter: 2.5mm, {rows})\n\n"
-        f"#v(4mm)#grid(columns: (auto, 1fr), column-gutter: 3mm, align(bottom, {_s(words['name'] + ':')}), "
-        "block(width: 100%, height: 7mm, stroke: (bottom: 0.5pt)))\n\n"
         f"#v(4mm)#block(width: 100%, inset: 4mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), [#text(weight: \"bold\", "
         f"{_s(words['how'])})#parbreak(){_how_to_tick(words)}#parbreak()"
         f"#text(size: 9.5pt, {_s(note)})])\n"
@@ -356,26 +389,39 @@ def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note
 
 
 def _scanned_page_setup(exam_code: str, words: dict, title: str) -> str:
-    """Page set-up for scanned pages: corner marks, QR code per page, student number grid on each booklet's first
-    page. `pages_per_booklet` and `qrs` are set by the caller; without QR codes yet, a placeholder of the same size."""
+    """Page set-up for scanned pages: corner marks, QR code per page, and on each booklet's first page either the
+    grid for the student number with a line for the name, or the participant's name and student number.
+
+    The caller defines `pages-per-booklet`, `qrs` (QR code SVG by "booklet place-page") and `booklets` (per place
+    in the PDF: number, group, name, student); without them yet, placeholders of the same size stand in."""
     p = PARAMS
     marks = ", ".join(f"({cx}mm, {cy}mm)" for cx, cy in p.mark_centres_page)
-    student = []
+    grid = []
     for pos in range(p.student_digits):
         x = p.student_left + pos * p.student_col_pitch
-        student.append(f"place(top + left, dx: {x - 0.5}mm, dy: 30mm, rect(width: {p.box_size + 1}mm, height: 7mm, "
-                       "stroke: 0.4pt + luma(65%)))")
+        grid.append(f"place(top + left, dx: {x - 0.5}mm, dy: 30mm, rect(width: {p.box_size + 1}mm, height: 7mm, "
+                    "stroke: 0.4pt + luma(65%)))")
         for digit in range(10):
             y = p.student_top + digit * p.student_row_pitch
-            student.append(f"place(top + left, dx: {x}mm, dy: {y}mm, mwbox(\"s{pos + 1}-{digit}\", kind: \"student\", "
-                           f"pos: {pos}, digit: {digit}))")
+            grid.append(f"place(top + left, dx: {x}mm, dy: {y}mm, mwbox(\"s{pos + 1}-{digit}\", kind: \"student\", "
+                        f"pos: {pos}, digit: {digit}))")
     for digit in range(10):
         y = p.student_top + digit * p.student_row_pitch
-        student.append(f"place(top + left, dx: {p.student_left - 5.5}mm, dy: {y}mm, box(width: 4mm, height: {p.box_size}mm, "
-                       f"align(right + horizon, text(size: 8pt, \"{digit}\"))))")
-    student.append(f"place(top + left, dx: {p.student_left - 6}mm, dy: 24.5mm, text(size: 9pt, weight: \"bold\", "
-                   f"{_s(words['student'])}))")
-    student.append(f"place(top + left, dx: 84mm, dy: 42mm, block(width: 74mm, text(size: 8.5pt, {_s(words['student_note'])})))")
+        grid.append(f"place(top + left, dx: {p.student_left - 5.5}mm, dy: {y}mm, box(width: 4mm, height: {p.box_size}mm, "
+                    f"align(right + horizon, text(size: 8pt, \"{digit}\"))))")
+    grid.append(f"place(top + left, dx: {p.student_left - 6}mm, dy: 24.5mm, text(size: 9pt, weight: \"bold\", "
+                f"{_s(words['student'])}))")
+    grid.append(f"place(top + left, dx: 84mm, dy: 28mm, grid(columns: (auto, 60mm), column-gutter: 2mm, "
+                f"align(bottom, text(size: 9pt, weight: \"bold\", {_s(words['name'] + ':')})), "
+                "block(width: 100%, height: 7mm, stroke: (bottom: 0.5pt))))")
+    grid.append(f"place(top + left, dx: 84mm, dy: 42mm, block(width: 74mm, text(size: 8.5pt, {_s(words['student_note'])})))")
+    person = (f"place(top + left, dx: 22mm, dy: 27mm, block(width: 136mm, grid(columns: (auto, 1fr), column-gutter: 4mm, "
+              f"row-gutter: 3mm, text(size: 9pt, fill: luma(30%), {_s(words['name'])}), "
+              "text(size: 13pt, weight: \"bold\", info.name), "
+              f"text(size: 9pt, fill: luma(30%), {_s(words['student'])}), "
+              "text(size: 13pt, weight: \"bold\", info.student))))")
+    person_note = (f"place(top + left, dx: 22mm, dy: 46mm, block(width: 136mm, text(size: 8.5pt, "
+                   f"{_s(words['personal_note'])})))")
     return (
         f"#let marks = ({marks},)\n"
         "#let page-in-booklet(abs) = calc.rem(abs - 1, pages-per-booklet) + 1\n"
@@ -386,23 +432,28 @@ def _scanned_page_setup(exam_code: str, words: dict, title: str) -> str:
         "  let abs = here().page()\n"
         "  let pb = page-in-booklet(abs)\n"
         "  let bk = booklet-of(abs)\n"
+        "  let info = booklets.at(bk - 1, default: (number: str(bk), group: \"\", name: none, student: none))\n"
         "  let key = str(bk) + \"-\" + str(pb)\n"
         f"  place(top + left, dx: {p.qr_left}mm, dy: {p.qr_top}mm, if key in qrs {{ image(bytes(qrs.at(key)), "
         f"format: \"svg\", width: {p.qr_size}mm) }} else {{ rect(width: {p.qr_size}mm, height: {p.qr_size}mm, "
         "stroke: 0.5pt + luma(85%)) })\n"
         f"  place(top + left, dx: 22mm, dy: 11.5mm, text(size: 11pt, weight: \"bold\", {_s(title)}))\n"
+        f"  let group = if info.group != \"\" {{ {_s(' · ' + words['group'] + ' ')} + info.group }} else {{ \"\" }}\n"
         f"  place(top + left, dx: 22mm, dy: 17.5mm, text(size: 8.5pt, fill: luma(30%), "
-        f"{_s(exam_code + ' · ' + words['booklet'] + ' ')} + str(bk) + {_s(' · ' + words['page'] + ' ')} + str(pb)))\n"
+        f"{_s(exam_code + ' · ' + words['booklet'] + ' ')} + info.number + group + {_s(' · ' + words['page'] + ' ')} "
+        "+ str(pb)))\n"
         f"  place(top + left, dx: 40mm, dy: {p.page_height - 10.5}mm, box(width: {p.page_width - 80}mm, "
         f"align(center, text(size: 7pt, fill: luma(40%), {_s('Markwise · ' + exam_code + ' · ' + words['fold'])}))))\n"
-        f"  if pb == 1 {{ {'; '.join(student)} }}\n"
+        f"  if pb == 1 and info.name != none {{ {person}; {person_note} }}\n"
+        f"  else if pb == 1 {{ {'; '.join(grid)} }}\n"
         "})\n"
     )
 
 
 def _positions_query() -> str:
-    return ("#context [#metadata(query(<mwbox>).map(m => (v: m.value, page: m.location().page(), "
-            "x: m.location().position().x / 1mm, y: m.location().position().y / 1mm)))<mwpos>]\n")
+    return ("#context [#metadata((boxes: query(<mwbox>).map(m => (v: m.value, page: m.location().page(), "
+            "x: m.location().position().x / 1mm, y: m.location().position().y / 1mm)), "
+            "starts: query(<mwstart>).map(m => (v: m.value, page: m.location().page()))))<mwpos>]\n")
 
 
 # --- compiling ----------------------------------------------------------------------------------
@@ -413,45 +464,108 @@ class Typeset:
     pdf: bytes
     boxes: list[dict]
     pages: int
+    starts: list[dict] = field(default_factory=list)  # where each variant begins, with `query`
 
 
 def _compile(body: str, build: Path, query: bool) -> Typeset:
     source = build / "main.typ"
     source.write_text(body + (_positions_query() if query else ""), encoding="utf-8")
     pdf = typst.compile(str(source), root=str(build), package_path=str(PACKAGES))
-    boxes = []
+    boxes, starts = [], []
     if query:
-        boxes = json.loads(typst.query(str(source), "<mwpos>", field="value", one=True, root=str(build)))
+        found = json.loads(typst.query(str(source), "<mwpos>", field="value", one=True, root=str(build)))
+        boxes, starts = found["boxes"], found["starts"]
     import pymupdf
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         pages = doc.page_count
-    return Typeset(pdf, boxes, pages)
+    return Typeset(pdf, boxes, pages, starts)
 
 
-def _qr_dict(code: str, booklets: int, pages: int) -> str:
+# --- which booklets ----------------------------------------------------------------------------
+
+
+@dataclass
+class BookletPlan:
+    place: int  # 1, 2 … in the PDF
+    number: int  # printed on the booklet and in its QR code
+    variant: int
+    person: participant_list.Participant | None = None
+
+
+def plan_booklets(exam: Exam, count: int = 1) -> list[BookletPlan]:
+    """One booklet per participant of the exam's list, then its spares; without a list, `count` anonymous ones."""
+    people = participant_list.load(exam)
+    if people:
+        numbers: list[tuple[int, participant_list.Participant | None]] = [(p.booklet, p) for p in people]
+        first_spare = max(p.booklet for p in people) + 1
+        numbers += [(n, None) for n in range(first_spare, first_spare + max(0, exam.spares))]
+    else:
+        numbers = [(n, None) for n in range(1, max(1, int(count)) + 1)]
+    return [BookletPlan(place, number, variant_of_booklet(exam.shuffle, number), person)
+            for place, (number, person) in enumerate(numbers, 1)]
+
+
+def _qr_dict(code: str, plans: list[BookletPlan], pages: int) -> str:
     entries = []
-    for bk in range(1, booklets + 1):
+    for plan in plans:
         for pg in range(1, pages + 1):
-            svg = qr_svg(encode_payload(code, 0, pg, f"{bk:03d}"))
-            entries.append(f"\"{bk}-{pg}\": {_s(svg)}")
+            svg = qr_svg(encode_payload(code, plan.variant, pg, f"{plan.number:03d}"))
+            entries.append(f"\"{plan.place}-{pg}\": {_s(svg)}")
     return "#let qrs = (" + ", ".join(entries) + (",)" if len(entries) == 1 else ")") + "\n"
 
 
-def _scanned(content: str, setup: str, code: str, booklets: int, build: Path) -> tuple[bytes, list[dict], int]:
-    """Typeset scanned booklets in two passes: first one booklet, to learn its length and where its boxes are;
-    then all booklets with their QR codes. Each booklet ends on an even page, so that double-sided copies of
-    several booklets never share a sheet."""
-    head = "#let pages-per-booklet = 1000\n#let qrs = (:)\n"
-    first = _compile(head + setup + content, build, query=True)
-    per_booklet = first.pages + first.pages % 2
-    one = content + ("\n#pagebreak()#hide[.]\n" if first.pages % 2 else "")  # an empty back page
-    copies = "\n#pagebreak()\n".join([one] * booklets)
-    full = (f"#let pages-per-booklet = {per_booklet}\n" + _qr_dict(code, booklets, per_booklet) + setup + copies)
+def _booklets_dict(exam: Exam, plans: list[BookletPlan]) -> str:
+    rows = []
+    for plan in plans:
+        person = plan.person
+        rows.append(f"(number: {_s(f'{plan.number:03d}')}, group: {_s(variant_label(exam.shuffle, plan.variant))}, "
+                    f"name: {_s(person.name or person.last_name) if person else 'none'}, "
+                    f"student: {_s(person.student_number) if person else 'none'})")
+    return "#let booklets = (" + ", ".join(rows) + ("," if len(rows) == 1 else "") + ")\n"
+
+
+@dataclass
+class Scanned:
+    pdf: bytes
+    boxes: dict[int, list[dict]]  # per variant, pages counted within the booklet
+    student: list[dict]  # the grid for the student number on the first page
+    pages_per_booklet: int
+    lengths: dict[int, int]  # pages of each variant before padding
+
+
+def _scanned(contents: dict[int, str], setup: str, code: str, exam: Exam, plans: list[BookletPlan],
+             build: Path) -> Scanned:
+    """Typeset scanned booklets in two passes: first each variant once, to learn its length and where its boxes are;
+    then all booklets with their QR codes, each padded to the same even number of pages, so that the place of a page
+    in the scan says which booklet and page it is, and double-sided copies of two booklets never share a sheet."""
+    variants = sorted(contents)
+    # The marker that tells where a variant starts stays in the final booklets, so that both passes set the same.
+    marked = {v: f"#metadata({v})<mwstart>\n" + contents[v] for v in variants}
+    head = "#let pages-per-booklet = 100000\n#let qrs = (:)\n#let booklets = ()\n"
+    first = _compile(head + setup + "\n#pagebreak()\n".join(marked[v] for v in variants), build, query=True)
+    starts = sorted((s["page"], int(s["v"])) for s in first.starts)
+    lengths = {v: (starts[i + 1][0] if i + 1 < len(starts) else first.pages + 1) - page
+               for i, (page, v) in enumerate(starts)}
+    per_booklet = max(lengths.values())
+    per_booklet += per_booklet % 2
+    start_of = {v: page for page, v in starts}
+    boxes: dict[int, list[dict]] = {v: [] for v in variants}
+    student = []
+    for box in first.boxes:
+        if box["v"]["kind"] == "student":
+            if box["page"] == 1:
+                student.append(box)
+            continue
+        v = max(s for s in starts if s[0] <= box["page"])[1]
+        boxes[v].append({**box, "page": box["page"] - start_of[v] + 1})
+    parts = [marked[plan.variant] + "\n#pagebreak()#hide[.]\n" * (per_booklet - lengths[plan.variant]) for plan in plans]
+    full = (f"#let pages-per-booklet = {per_booklet}\n" + _qr_dict(code, plans, per_booklet) + _booklets_dict(exam, plans)
+            + setup + "\n#pagebreak()\n".join(parts))
     final = _compile(full, build, query=False)
-    expected = per_booklet * booklets
+    expected = per_booklet * len(plans)
     if final.pages != expected:
         raise BookletError("booklet_pages", f"the booklets came out with {final.pages} pages, expected {expected}")
-    return final.pdf, first.boxes, per_booklet
+    return Scanned(final.pdf, boxes, student, per_booklet, lengths)
 
 
 # --- the layout for the reader ----------------------------------------------------------------
@@ -472,13 +586,18 @@ def _layout_boxes(found: list[dict]) -> list[dict]:
     return out
 
 
-def page_layout(layout_file: Path | str, page: int) -> Layout:
-    """The reader's layout for one page of a booklet, from `layout.json`."""
+def page_layout(layout_file: Path | str, page: int, variant: int = 0, student: bool = True) -> Layout:
+    """The reader's layout for one page of a booklet of a variant, from `layout.json`; `student` False for a
+    personalised booklet, which has no grid for the student number."""
     data = json.loads(Path(layout_file).read_text(encoding="utf-8"))
+    if data.get("version", 1) >= 2:
+        entries = data["variants"][str(variant)]["boxes"] + (data["student"] if page == 1 and student else [])
+    else:
+        entries = data["boxes"]
     p = PARAMS
     tl, tr, br, _ = p.mark_centres_page
     qr = Rect(p.qr_left - tl[0], p.qr_top - tl[1], p.qr_size, p.qr_size)
-    boxes = [BoxSpec(**{k: v for k, v in b.items() if k != "page"}) for b in data["boxes"] if b["page"] == page]
+    boxes = [BoxSpec(**{k: v for k, v in b.items() if k != "page"}) for b in entries if b["page"] == page]
     return Layout(params=p, width=tr[0] - tl[0], height=br[1] - tl[1], origin=tl, qr=qr, boxes=boxes)
 
 
@@ -499,17 +618,64 @@ class Printed:
     booklets: int
 
 
+def _question_booklets(exam: Exam, shown: dict[int, list[Item]], plans: list[BookletPlan], words: dict,
+                       module: Module, names: dict[Path, str], lang: str) -> str:
+    """The question booklet for an exam with an answer sheet: one for all, or with shuffling one per booklet, each
+    starting on a right-hand page and naming its booklet in the footer."""
+    head = (f"#let booklet-label = state(\"booklet\", \"\")\n"
+            f"#set page(width: 210mm, height: 297mm, margin: {PLAIN_MARGINS}, footer: context align(center, "
+            f"text(size: 8pt, fill: luma(40%), {_s(exam.title + ' · ')} + booklet-label.get() + "
+            f"{_s(words['page'] + ' ')} + counter(page).display())))\n" + _preamble(lang))
+
+    def one(v: int) -> str:
+        return (_cover_text(exam, shown[v], words, module, words["sheet_note"]) + "#pagebreak()\n"
+                + _with_sections(exam, shown[v], words, lambda i: _question(i, words, names, False, False)))
+
+    if exam.shuffle == "none":
+        return head + one(0)
+    parts = []
+    for plan in plans:
+        group = variant_label(exam.shuffle, plan.variant)
+        text = f"{words['booklet']} {plan.number:03d}" + (f" · {words['group']} {group}" if group else "") + " · "
+        parts.append(f"#booklet-label.update({_s(text)})#counter(page).update(1)\n" + one(plan.variant))
+    return head + "\n#pagebreak(to: \"odd\")\n".join(parts)
+
+
+def _answer_sheet(items: list[Item], words: dict, cover_space: str) -> str:
+    choice = [i for i in items if i.type in ("single", "multiple")]
+    free = [i for i in items if i.type == "free_text"]
+    rows = []
+    for i in choice:
+        cells = [f"text(weight: \"bold\", \"{i.number}\")"]
+        cells += [f"stack(spacing: 1mm, align(center, text(size: 7.5pt, \"{o['id']}\")), "
+                  f"mwbox(\"q{i.number}{o['id']}\", q: {i.number}, opt: \"{o['id']}\"))" for o in i.options]
+        rows.append(f"grid(columns: {len(cells)}, column-gutter: 3mm, align: horizon, {', '.join(cells)})")
+    grid = (f"#text(weight: \"bold\", {_s(words['answers'])})\n\n#columns(2, gutter: 10mm)["
+            + "".join(f"#block(below: 4.5mm, {row})" for row in rows) + "]\n") if rows else ""
+    answers = "".join(
+        f"#block(breakable: true, below: 9mm, [#text(weight: \"bold\", {_s(words['question'] + ' ' + str(i.number))})"
+        f"#parbreak(){_lines(i.lines)}{_point_strip(i, words)}])\n" for i in free)
+    # The answer sheet is what is filled in, so it says again how, with the same examples as the cover.
+    rule = (f"#block(width: 100%, inset: 3mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), "
+            f"[{_how_to_tick(words)}])\n#v(4mm)\n")
+    return cover_space + rule + grid + ("#pagebreak()\n" + answers if answers else "")
+
+
 def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> Printed:
     """Typeset the exam into its print folder: question booklet and answer sheet, or the booklet with the boxes
-    below the questions; the answer key; and `layout.json` for reading the scans."""
+    below the questions; the answer key; and `layout.json` for reading the scans. With a participant list, one
+    booklet per participant and the exam's spares; otherwise `booklets` anonymous ones."""
     module = module or Module.around(exam.root)
     items = items_of(exam, module)
     lang = exam.language if exam.language in WORDS else "de"
     words, files = WORDS[lang], FILES[lang]
     folder = exam.root / files["folder"]
     code = exam_code(exam)
+    plans = plan_booklets(exam, booklets)
+    variants = {v: variant_for(exam, items, v) for v in sorted({p.variant for p in plans} | {0})}
+    shown = {v: variant_items(items, variant) for v, variant in variants.items()}
+    used = sorted({p.variant for p in plans})
     output: dict[str, bytes] = {}  # goes to the folder once everything is typeset
-    booklets = max(1, int(booklets))
 
     with tempfile.TemporaryDirectory() as tmp:
         build = Path(tmp)
@@ -524,42 +690,34 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
         cover_space = "#v(64mm)\n"  # the student number grid sits above, in the page background
 
         if exam.answers == "inline":
-            content = (cover_space + _cover_text(exam, items, words, module, words["inline_note"])
-                       + "#pagebreak()\n" + _with_sections(exam, items, words, lambda i: _question(i, words, names, True, True)))
-            pdf, found, per = _scanned(content, setup, code, booklets, build)
-            output[files["inline"]] = pdf
+            contents = {v: cover_space + _cover_text(exam, shown[v], words, module, words["inline_note"]) + "#pagebreak()\n"
+                        + _with_sections(exam, shown[v], words, lambda i: _question(i, words, names, True, True))
+                        for v in used}
+            scanned = _scanned(contents, setup, code, exam, plans, build)
+            output[files["inline"]] = scanned.pdf
         else:
-            plain = (f"#set page(width: 210mm, height: 297mm, margin: {PLAIN_MARGINS}, footer: context align(center, "
-                     f"text(size: 8pt, fill: luma(40%), {_s(exam.title + ' · ' + words['page'] + ' ')} + "
-                     "counter(page).display())))\n")
-            booklet = (plain + _preamble(lang) + _cover_text(exam, items, words, module, words["sheet_note"])
-                       + "#pagebreak()\n" + _with_sections(exam, items, words, lambda i: _question(i, words, names, False, False)))
-            output[files["booklet"]] = _compile(booklet, build, query=False).pdf
+            output[files["booklet"]] = _compile(_question_booklets(exam, shown, plans, words, module, names, lang),
+                                                build, query=False).pdf
+            scanned = _scanned({v: _answer_sheet(shown[v], words, cover_space) for v in used}, setup, code, exam,
+                               plans, build)
+            output[files["sheet"]] = scanned.pdf
 
-            choice = [i for i in items if i.type in ("single", "multiple")]
-            free = [i for i in items if i.type == "free_text"]
-            rows = []
-            for i in choice:
-                cells = [f"text(weight: \"bold\", \"{i.number}\")"]
-                cells += [f"stack(spacing: 1mm, align(center, text(size: 7.5pt, \"{o['id']}\")), "
-                          f"mwbox(\"q{i.number}{o['id']}\", q: {i.number}, opt: \"{o['id']}\"))" for o in i.options]
-                rows.append(f"grid(columns: {len(cells)}, column-gutter: 3mm, align: horizon, {', '.join(cells)})")
-            grid = (f"#text(weight: \"bold\", {_s(words['answers'])})\n\n#columns(2, gutter: 10mm)["
-                    + "".join(f"#block(below: 4.5mm, {row})" for row in rows) + "]\n") if rows else ""
-            answers = "".join(
-                f"#block(breakable: true, below: 9mm, [#text(weight: \"bold\", {_s(words['question'] + ' ' + str(i.number))})"
-                f"#parbreak(){_lines(i.lines)}{_point_strip(i, words)}])\n" for i in free)
-            # The answer sheet is what is filled in, so it says again how, with the same examples as the cover.
-            rule = (f"#block(width: 100%, inset: 3mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), "
-                    f"[{_how_to_tick(words)}])\n#v(4mm)\n")
-            content = cover_space + rule + grid + ("#pagebreak()\n" + answers if answers else "")
-            pdf, found, per = _scanned(content, setup, code, booklets, build)
-            output[files["sheet"]] = pdf
-
-        layout = {"version": 1, "exam": code, "answers": exam.answers, "language": lang,
-                  "pages_per_booklet": per, "booklets": booklets, "boxes": _layout_boxes(found)}
+        layout = {
+            "version": 2, "exam": code, "answers": exam.answers, "language": lang, "shuffle": exam.shuffle,
+            "pages_per_booklet": scanned.pages_per_booklet,
+            "booklets": [{"booklet": f"{p.number:03d}", "variant": p.variant, "personal": p.person is not None}
+                         for p in plans],
+            "student": _layout_boxes(scanned.student),
+            "variants": {str(v): {
+                "pages": scanned.lengths[v], "boxes": _layout_boxes(scanned.boxes[v]),
+                "questions": [{"number": place + 1, "pool": exam.questions[index].pool, "id": exam.questions[index].id,
+                               "points": exam.questions[index].points, "options": variants[v].letters(place)}
+                              for place, index in enumerate(variants[v].order)],
+            } for v in used},
+        }
         output[LAYOUT_FILE] = (json.dumps(layout, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
-        output[files["key"]] = _compile(_answer_key(exam, items, words, module, lang), build, query=False).pdf
+        output[files["key"]] = _compile(_answer_key(exam, items, words, module, lang, plans, variants), build,
+                                        query=False).pdf
 
     folder.mkdir(exist_ok=True)
     try:
@@ -571,7 +729,7 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
     except PermissionError as exc:
         name = Path(exc.filename).name if exc.filename else files["folder"]
         raise BookletError("booklet_file_open", f"{name} is open in another program", file=name) from None
-    return Printed(folder, [folder / name for name in output], per, booklets)
+    return Printed(folder, [folder / name for name in output], scanned.pages_per_booklet, len(plans))
 
 
 def printed_files(exam: Exam) -> list[dict]:
@@ -583,7 +741,8 @@ def printed_files(exam: Exam) -> list[dict]:
             for name in order if (folder / name).exists()]
 
 
-def _answer_key(exam: Exam, items: list[Item], words: dict, module: Module, lang: str) -> str:
+def _answer_key(exam: Exam, items: list[Item], words: dict, module: Module, lang: str,
+                plans: list[BookletPlan] | None = None, variants: dict[int, Variant] | None = None) -> str:
     parts = [f"#set page(width: 210mm, height: 297mm, margin: {PLAIN_MARGINS})\n", _preamble(lang),
              f"#text(size: 9pt, fill: luma(35%), {_s(module.name + ' · ' + exam.date)})\n\n",
              f"#text(size: 16pt, weight: \"bold\", {_s(words['key'] + ': ' + exam.title)})\n\n"]
@@ -605,4 +764,26 @@ def _answer_key(exam: Exam, items: list[Item], words: dict, module: Module, lang
             if item.marking_notes.strip():
                 body.append(f"#text(weight: \"bold\", size: 9.5pt, {_s(words['marking'])})\n\n{markdown(item.marking_notes)}\n\n")
         parts.append(f"#block(breakable: true, below: 7mm, [{''.join(body)}])\n")
+    if exam.shuffle != "none" and plans and variants:
+        parts.append(_variant_keys(exam, items, plans, variants, words))
     return "".join(parts)
+
+
+def _variant_keys(exam: Exam, items: list[Item], plans: list[BookletPlan], variants: dict[int, Variant],
+                  words: dict) -> str:
+    """The correct letters of every question, per group or per booklet, for checking a shuffled booklet by hand."""
+    if exam.shuffle == "groups":
+        title = words["variant_keys_groups"]
+        entries = [(f"{words['group']} {variant_label(exam.shuffle, v)}", v) for v in sorted({p.variant for p in plans})]
+    else:
+        title = words["variant_keys"]
+        entries = [(f"{words['booklet']} {p.number:03d}", p.variant) for p in plans]
+    rows = []
+    for name, v in entries:
+        cells = []
+        for item in variant_items(items, variants[v]):
+            letters = ", ".join(o["id"] for o in item.options if o["correct"]) if item.options else "–"
+            cells.append(f"{item.number} {letters}")
+        rows.append(f"text(weight: \"bold\", {_s(name)}), text(size: 9pt, {_s('   '.join(cells))})")
+    return (f"#pagebreak()\n#text(size: 14pt, weight: \"bold\", {_s(title)})\n\n"
+            f"#grid(columns: (28mm, 1fr), row-gutter: 3.5mm, column-gutter: 3mm, {', '.join(rows)})\n")
