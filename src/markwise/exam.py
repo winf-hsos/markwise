@@ -2,8 +2,10 @@
 their points, and optionally divided into sections ("Teil A", "Teil B" …). A section starts before a question and
 runs until the next section; the questions are numbered straight through.
 
-While an exam is being put together it refers to its questions in the module's pools. Freezing it, which comes
-later, copies them into the exam folder so that the exam stays complete whatever happens to the pools.
+While an exam is being put together it refers to its questions in the module's pools. A blueprint says how many
+questions of which concept (and level) it should have, and Markwise can draw them (see `draw`). Freezing the exam
+(see `freeze`) copies its questions into the exam folder so that it stays complete whatever happens to the pools;
+from then on it reads them from there and cannot be changed any more.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from .pool import Pool
 from .question import default_author
 
 ANSWER_MODES = ("sheet", "inline")  # a separate answer sheet, or the boxes right below each question
+SHUFFLE_MODES = ("none", "groups", "individual", "options")  # see `shuffle`
 LANGUAGES = ("de", "en")
 UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -65,6 +68,33 @@ class ExamSection:
 
 
 @dataclass
+class BlueprintRow:
+    """So many questions of a concept, optionally of one level, optionally with fixed points each."""
+    pool: str  # the pool as the module refers to it
+    concept: str
+    count: int
+    level: str = ""  # "" for any level
+    points: float = 0  # 0: points from each question's time
+
+    def to_toml(self) -> dict:
+        return {k: v for k, v in (("pool", self.pool), ("concept", self.concept), ("level", self.level),
+                                  ("count", self.count), ("points", self.points)) if v not in ("", 0)}
+
+
+@dataclass
+class Frozen:
+    """When and by whom an exam was frozen, and where its copies of the pools lie inside the exam folder."""
+    at: str
+    by: str
+    folder: str
+    pools: dict[str, str]  # pool as the module refers to it -> folder below `folder`
+
+
+class ExamFrozen(Exception):
+    """A frozen exam cannot be changed."""
+
+
+@dataclass
 class Exam:
     root: Path
     title: str
@@ -77,6 +107,12 @@ class Exam:
     sections: list[ExamSection] = field(default_factory=list)
     created_by: str = ""
     created_at: str = ""
+    duration: int = 0  # minutes; 0 when not set
+    blueprint: list[BlueprintRow] = field(default_factory=list)
+    shuffle: str = "none"
+    seed: int = 0  # fixes the shuffled orders, so that printing again gives the same booklets
+    spares: int = 0  # anonymous booklets printed in addition to the personalised ones
+    frozen: Frozen | None = None
 
     @property
     def file(self) -> Path:
@@ -103,6 +139,13 @@ class Exam:
                       for i, s in enumerate(raw.get("sections", []))],
             created_by=str(raw.get("created_by", "")),
             created_at=str(raw.get("created_at", "")),
+            duration=int(raw.get("duration", 0)),
+            blueprint=[BlueprintRow(str(b["pool"]), str(b["concept"]), int(b.get("count", 0)), str(b.get("level", "")),
+                                    float(b.get("points", 0))) for b in raw.get("blueprint", [])],
+            shuffle=str(raw.get("shuffle")) if raw.get("shuffle") in SHUFFLE_MODES else "none",
+            seed=int(raw.get("seed", 0)),
+            spares=int(raw.get("spares", 0)),
+            frozen=_frozen(raw.get("frozen")),
         )
 
     @classmethod
@@ -129,6 +172,7 @@ class Exam:
     def rename(self, module: Module, title: str, date: str) -> None:
         """Give the exam a new title or date; its folder follows, into another semester if the date says so.
         Printed booklets and everything else in the folder move with it."""
+        self.ensure_open()
         title = title.strip()
         if not title:
             raise ValueError("an exam needs a title")
@@ -155,13 +199,36 @@ class Exam:
             "examiners": self.examiners,
             "created_by": self.created_by,
             "created_at": self.created_at,
+            "duration": self.duration,
+            "shuffle": "" if self.shuffle == "none" else self.shuffle,
+            "seed": self.seed,
+            "spares": self.spares,
+            "blueprint": [row.to_toml() for row in self.blueprint],
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in self.questions],
             "sections": [{k: v for k, v in (("id", s.id), ("title", s.title), ("note", s.note), ("before", s.before),
                                             ("pool", s.pool if s.concept else ""), ("concept", s.concept)) if v != ""}
                          for s in self.sections],
         }
-        self.file.write_text(tomli_w.dumps({k: v for k, v in data.items() if v not in ("", None, [])
+        if self.frozen:
+            data["frozen"] = {"at": self.frozen.at, "by": self.frozen.by, "folder": self.frozen.folder,
+                              "pools": self.frozen.pools}
+        self.file.write_text(tomli_w.dumps({k: v for k, v in data.items() if v not in ("", None, [], 0)
                                             or k == "questions"}), encoding="utf-8")
+
+    # --- frozen or open ----------------------------------------------------------------------
+
+    def ensure_open(self) -> None:
+        if self.frozen:
+            raise ExamFrozen(f"{self.title} is frozen")
+
+    def pool_root(self, module: Module, ref: str) -> Path:
+        """Where the exam reads a pool: the module's pool while the exam is open, its own copy once it is frozen."""
+        if self.frozen and ref in self.frozen.pools:
+            return self.root / self.frozen.folder / self.frozen.pools[ref]
+        return module.pool_root(ref)
+
+    def open_pool(self, module: Module, ref: str) -> Pool:
+        return Pool.open(self.pool_root(module, ref))
 
     # --- sections ------------------------------------------------------------------------
 
@@ -180,6 +247,7 @@ class Exam:
 
     def set_flat(self, items: list[ExamQuestion | ExamSection]) -> None:
         """Take questions and sections from one list, as `flat` gives it."""
+        self.ensure_open()
         self.questions, self.sections = [], []
         for item in items:
             if isinstance(item, ExamSection):
@@ -211,6 +279,7 @@ class Exam:
         raise KeyError(f"{pool_path} is not a pool of this module")
 
     def add(self, module: Module, pool_path: Path | str, qid: str, points: float | None = None) -> ExamQuestion:
+        self.ensure_open()
         ref = self.pool_ref(module, pool_path)
         if any(q.pool == ref and q.id == qid for q in self.questions):
             raise ValueError(f"{qid} is in the exam already")
@@ -241,9 +310,11 @@ class Exam:
         pools: dict[str, Pool | None] = {}
         parents: dict[str, list[str]] = {}
         seen = set()
+        seconds = 0
+        kinds: list[tuple[str, str, str]] = []  # (pool, concept, level) of each question, for the blueprint
         for index, entry in enumerate(self.questions):
             if entry.pool not in pools:
-                root = module.pool_root(entry.pool)
+                root = self.pool_root(module, entry.pool)
                 pools[entry.pool] = Pool.open(root) if (root / "pool.toml").exists() else None
             pool = pools[entry.pool]
             key = (entry.pool, entry.id)
@@ -280,6 +351,21 @@ class Exam:
                     id=entry.id, title=section.title)
             family = question.variant_of or question.id
             parents.setdefault(f"{entry.pool}|{family}", []).append(entry.id)
+            seconds += int(question.get("time_seconds") or 0)
+            kinds.append((entry.pool, question.concept, question.level))
+        if self.duration and seconds > self.duration * 60:
+            add(WARNING, None, "exam_too_long", f"the questions take {math.ceil(seconds / 60)} minutes, the exam lasts "
+                f"{self.duration}", minutes=math.ceil(seconds / 60), duration=self.duration)
+        fitting = [0] * len(self.blueprint)  # each question counts for the first row it fits
+        for kind in kinds:
+            for i, row in enumerate(self.blueprint):
+                if kind[:2] == (row.pool, row.concept) and (not row.level or kind[2] == row.level):
+                    fitting[i] += 1
+                    break
+        for row, has in zip(self.blueprint, fitting):
+            if has != row.count:
+                add(WARNING, None, "exam_blueprint", f"the blueprint asks for {row.count} questions of {row.concept}, "
+                    f"the exam has {has}", concept=row.concept, level=row.level, wanted=row.count, has=has)
         for section in self.sections:
             if not section.title.strip():
                 add(WARNING, None, "exam_section_title", "a section has no title", section=section.id)
@@ -291,6 +377,13 @@ class Exam:
                 add(WARNING, ids[0], "exam_same_family", f"{', '.join(ids)} are variants of the same question",
                     ids=", ".join(ids))
         return out
+
+
+def _frozen(raw) -> Frozen | None:
+    if not isinstance(raw, dict):
+        return None
+    return Frozen(str(raw.get("at", "")), str(raw.get("by", "")), str(raw.get("folder", "")),
+                  {str(k): str(v) for k, v in (raw.get("pools") or {}).items()})
 
 
 def exams_of(module: Module) -> list[Exam]:
