@@ -60,6 +60,7 @@
       const kept = recall("exams", modulePath);
       outline = kept.outline ?? false;
       brief = kept.brief ?? false;
+      compact = kept.compact ?? false;
       hideAdded = kept.hideAdded ?? false;
       if (kept.open && exams.some((e) => e.path === kept.open)) await openExam(kept.open);
     } catch (err) {
@@ -280,6 +281,13 @@
   function showBrief(on) {
     brief = on;
     remember("exams", modulePath, { brief: on });
+  }
+  // Settings and blueprint folded away, so that the questions get the height of the window; the bar above with
+  // title, date and semester and the totals below stay.
+  let compact = $state(false);
+  function showCompact(on) {
+    compact = on;
+    remember("exams", modulePath, { compact: on });
   }
   function showOutline(on) {
     outline = on;
@@ -844,6 +852,7 @@
         {/if}
       </Dialog>
 
+      {#if !compact}
       <div class="exam-settings" data-tour="exam-settings">
         <label class="field" title={t("exams.renameHint")}><span>{t("exams.examTitle")}</span>
           <input class="input" value={current.title} disabled={locked} onchange={(e) => saveSetting("title", e.currentTarget.value, e.currentTarget)} /></label>
@@ -920,6 +929,7 @@
           </table>
         {/if}
       </div>
+      {/if}
 
       <div class="exam-totals" data-tour="exam-totals">
         <span><b>{asked.length}</b> {t(asked.length === 1 ? "exams.question" : "exams.questions")}</span>
@@ -927,6 +937,10 @@
         <span><b>{formatTotal(seconds)}</b> {t("exams.time")}</span>
         {#if withoutTime}<span class="warn-text">{t("stats.withoutTime", { n: withoutTime })}</span>{/if}
         {#each examFindings as f}<span class="tag {f.severity === 'error' ? 'red' : f.severity === 'warning' ? 'warn' : ''}">{findingText(f)}</span>{/each}
+        <span class="spacer"></span>
+        <button class="btn btn-small ghost head-toggle" class:shut={compact} data-tour="exam-compact" aria-expanded={!compact}
+          title={t(compact ? "exams.headShowHint" : "exams.headHideHint")} onclick={() => showCompact(!compact)}>
+          <Icon name="chevron" />{t(compact ? "exams.headShow" : "exams.headHide")}</button>
       </div>
 
       <div class="exam-split">

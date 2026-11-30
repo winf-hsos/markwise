@@ -830,6 +830,8 @@ button.heritage:hover { text-decoration: underline; }
 .exam-row .text { flex: 1; display: grid; gap: 3px; }
 .exam-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-l); overflow: hidden; }
 .exam-title { font: 600 15px/1.2 var(--ui-display); }
+.head-toggle svg { transition: transform 0.12s; transform: rotate(180deg); }
+.head-toggle.shut svg { transform: none; }
 .exam-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
 .exam-settings .field .input { height: 32px; }
 .exam-settings .field.grow { flex: 1 1 220px; }
@@ -863,6 +865,8 @@ button.heritage:hover { text-decoration: underline; }
 .participant-preview td { padding: 2px 18px 2px 0; border-top: 1px solid var(--line-soft); }
 .exam-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #fafbfc; font-size: 13px; color: var(--muted); }
 .exam-totals b { color: var(--ink); font-size: 15px; }
+.exam-totals .spacer { flex: 1; }
+.exam-totals .head-toggle { margin: -4px -8px -4px 0; }
 .exam-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
 .exam-list, .exam-picker { display: block; min-height: 0; overflow: auto; }
 .exam-picker { border-right: 1px solid var(--line); }
