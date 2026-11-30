@@ -621,6 +621,78 @@ def cmd_exam_print(args) -> int:
     return 0
 
 
+def _scan_report(result: dict) -> None:
+    booklets = result["booklets"]
+    print(f"{result['pages']} pages read from {_count(len(result['sources']), 'file')}: "
+          f"{len(booklets)} of {len(booklets) + len(result['unread'])} booklets, {result['open']} doubtful cases open")
+    for problem in result["problems"]:
+        where = f"{problem['file']} p. {problem['page']}" if "file" in problem else f"booklet {problem['booklet']}"
+        detail = {k: v for k, v in problem.items() if k not in ("code", "file", "page")}
+        print(f"  ! {problem['code']} ({where}) {json.dumps(detail, ensure_ascii=False) if detail else ''}".rstrip())
+
+
+def cmd_exam_scan(args) -> int:
+    from . import scans
+    from .exam import Exam
+    exam = Exam.open(args.exam)
+    try:
+        if args.forget:
+            result = scans.remove_scan(exam, args.forget)
+        elif args.files:
+            for file in args.files:
+                def progress(n, total, name=Path(file).name):
+                    if not args.json:
+                        print(f"\r{name}: page {n} of {total}", end="", file=sys.stderr, flush=True)
+                result = scans.read_scan(exam, file, progress)
+                if not args.json:
+                    print(file=sys.stderr)
+        else:
+            result = scans.summary(exam)
+    except scans.ScanError as exc:
+        raise ValueError(str(exc)) from None
+    if args.json:
+        _print_json(result)
+    else:
+        _scan_report(result)
+    return 0
+
+
+def cmd_exam_cases(args) -> int:
+    from . import scans
+    from .exam import Exam
+    cases = scans.summary(Exam.open(args.exam))["cases"]
+    if not args.all:
+        cases = [c for c in cases if c["decided"] is None]
+    if args.json:
+        _print_json(cases)
+        return 0
+    folder = scans.folder_of(Exam.open(args.exam))
+    for c in cases:
+        what = (f"question {c['question']} box {c['option']}: {c['reason']}" if c["kind"] == "box"
+                else f"student number read as '{c['reading']}'" if c["kind"] == "student"
+                else f"points of question {c['question']}: ticked '{c['reading']}'")
+        decided = f"  -> {c['decided'].get('state', c['decided'].get('value'))}" if c["decided"] else ""
+        print(f"{c['key']:<18} page {c['page']}  {what}{decided}")
+        if c["crop"]:
+            print(f"{'':<18} {folder / c['crop']}")
+    if not cases:
+        print("no doubtful cases" + ("" if args.all else " open"))
+    return 0
+
+
+def cmd_exam_decide(args) -> int:
+    from . import scans
+    from .exam import Exam
+    if args.value is None and not args.undo:
+        raise ValueError("give the decision (ticked, empty, the digits or the points) or --undo")
+    try:
+        result = scans.decide(Exam.open(args.exam), args.key, None if args.undo else args.value, by=args.by or "")
+    except scans.ScanError as exc:
+        raise ValueError(str(exc)) from None
+    print(json.dumps({"open": result["open"]}) if args.json else f"decided; {result['open']} doubtful cases open")
+    return 0
+
+
 def cmd_module_show(args) -> int:
     module = Module.open(args.folder)
     data = {
@@ -866,6 +938,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--booklets", type=int, default=1,
                    help="without a participant list: how many anonymous booklets, each with its own number (default: 1)")
     p.set_defaults(func=cmd_exam_print)
+    p = exam.add_parser("scan", parents=[common],
+                        help="read scanned booklets (PDF from the copier) into the exam; without files, show the state")
+    p.add_argument("exam")
+    p.add_argument("files", nargs="*", help="scanned PDFs; each is copied into the exam's folder Scans")
+    p.add_argument("--forget", metavar="FILE", help="forget the pages of a scan read by mistake")
+    p.set_defaults(func=cmd_exam_scan)
+    p = exam.add_parser("cases", parents=[common], help="list the doubtful cases of the scans, with their image crops")
+    p.add_argument("exam")
+    p.add_argument("--all", action="store_true", help="the decided cases as well")
+    p.set_defaults(func=cmd_exam_cases)
+    p = exam.add_parser("decide", parents=[common],
+                        help="decide a doubtful case: ticked or empty for a box, the digits of a student number, "
+                             "the points of a free-text answer")
+    p.add_argument("exam")
+    p.add_argument("key", help="the case as 'exam cases' lists it, for example 001/q2b")
+    p.add_argument("value", nargs="?")
+    p.add_argument("--by", help="who decided, for the log")
+    p.add_argument("--undo", action="store_true", help="take the decision back")
+    p.set_defaults(func=cmd_exam_decide)
     p = exam.add_parser("settings", parents=[common], help="duration, shuffling, spare booklets and examiners")
     p.add_argument("exam")
     p.add_argument("--duration", type=int, help="minutes")

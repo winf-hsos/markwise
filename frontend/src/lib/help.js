@@ -133,7 +133,7 @@ export const HELP = {
   "/exams": {
     de: {
       title: "Klausuren",
-      intro: "Hier stellst du die Klausuren des aktuellen Moduls zusammen und druckst sie: als Klausurheft mit Antwortbogen oder mit Kästchen direkt unter den Fragen, dazu den Lösungsschlüssel.",
+      intro: "Hier stellst du die Klausuren des aktuellen Moduls zusammen, druckst sie und liest danach die Scans ein: als Klausurheft mit Antwortbogen oder mit Kästchen direkt unter den Fragen, dazu den Lösungsschlüssel.",
       points: [
         "„Neue Klausur“ fragt nach Titel, Datum, Sprache und Antwortform; ein Klick auf eine Klausur öffnet sie.",
         "Links stehen die Fragen der Pools, anfangs nur die für Klausuren. Das Plus hängt eine Frage an, ziehen setzt sie an eine bestimmte Stelle; Fragen in der Klausur sind grün hinterlegt und lassen sich mit „Fragen der Klausur ausblenden“ aus der Liste nehmen.",
@@ -145,6 +145,7 @@ export const HELP = {
         "Mit der Teilnehmendenliste aus dem Prüfungssystem bekommt jede Person ein Heft mit Name und Matrikelnummer, dazu kommen Reserveexemplare ohne Namen. Liest du später einen neueren Export ein, behalten alle ihre Heftnummer.",
         "„Einfrieren“ kopiert die freigegebenen Fragen, wie sie jetzt sind, in den Klausurordner; danach stehen Fragen, Punkte, Prüfende und Mischung fest, wie es § 5 Abs. 3 AT verlangt, und Änderungen in den Pools berühren die Klausur nicht mehr.",
         "„Drucken“ setzt die Hefte als PDF in den Klausurordner, mit QR-Code und Eckmarken zum Einlesen der Scans.",
+        "„Scans“ liest die ausgefüllten Hefte als PDF vom Kopierer ein, in beliebiger Reihenfolge und in mehreren Stapeln. Jede Seite findet über ihren QR-Code ihr Heft; was nicht eindeutig ist, etwa ein ausgefülltes Kästchen, eine unklare Matrikelnummer oder eine Punkteleiste ohne Kreuz, kommt als Zweifelsfall mit Bildausschnitt, den du mit der Tastatur entscheidest. Seiten ohne Heft, doppelte und fehlende Seiten stehen rechts als Hinweise.",
       ],
       tour: [
         { target: "exams-new", title: "Neue Klausur", text: "Fragt nach Titel, Datum, Sprache und ob die Antworten auf einen eigenen Bogen oder unter die Fragen kommen." },
@@ -160,12 +161,13 @@ export const HELP = {
         { target: "exam-section", title: "Abschnitte", text: "Teilt die Klausur in Teile mit Titel, Hinweis und optional einem Thema; die Summen stehen an jedem Abschnitt." },
         { target: "exam-view", title: "Fragen oder Gliederung", text: "Die Gliederung zeigt eine Zeile je Frage, gut zum Ordnen der ganzen Klausur. Der Pfeil daneben blendet die Antworten aus." },
         { target: "exam-freeze", title: "Einfrieren", text: "Kopiert die Fragen in den Klausurordner, damit die Klausur feststeht. „Auftauen“ nimmt das zurück, solange sie nicht geschrieben ist." },
+        { target: "exam-scans", title: "Scans", text: "Nach der Klausur: die gescannten Hefte einlesen und die Zweifelsfälle entscheiden. Geht erst, wenn die Klausur gedruckt ist." },
         { target: "exam-print", title: "Drucken", text: "Setzt Klausurheft, Antwortbogen und Lösungsschlüssel als PDF in den Klausurordner." },
       ],
     },
     en: {
       title: "Exams",
-      intro: "Here you put together the exams of the current module and print them: as a booklet with an answer sheet or with the boxes right below the questions, together with the answer key.",
+      intro: "Here you put together the exams of the current module, print them and afterwards read the scans: as a booklet with an answer sheet or with the boxes right below the questions, together with the answer key.",
       points: [
         "“New exam” asks for title, date, language and answer form; a click on an exam opens it.",
         "On the left are the questions of the pools, at first only those meant for exams. The plus adds a question at the end, dragging puts it at a chosen place; questions in the exam have a green background, and “Hide questions in the exam” takes them off the list.",
@@ -177,6 +179,7 @@ export const HELP = {
         "With the participant list from the examination system every person gets a booklet with name and student number, followed by spare booklets without a name. If you read a newer export later, everyone keeps their booklet number.",
         "“Freeze” copies the released questions as they are now into the exam folder; from then on questions, points, examiners and shuffling are fixed, as § 5 (3) of the general examination regulations requires, and changes in the pools no longer touch the exam.",
         "“Print” typesets the booklets as PDF files in the exam folder, with QR codes and corner marks for reading the scans.",
+        "“Scans” reads the completed booklets as PDF from the copier, in any order and in several batches. Each page finds its booklet by its QR code; whatever is not clear, such as a filled-in box, an unclear student number or a point strip without a cross, comes as a doubtful case with an image crop that you decide with the keyboard. Pages without a booklet, pages scanned twice and missing pages are listed on the right as notes.",
       ],
       tour: [
         { target: "exams-new", title: "New exam", text: "Asks for title, date, language and whether the answers go on an answer sheet or below the questions." },
@@ -192,6 +195,7 @@ export const HELP = {
         { target: "exam-section", title: "Sections", text: "Divides the exam into parts with a title, a note and optionally a concept; each section shows its totals." },
         { target: "exam-view", title: "Questions or outline", text: "The outline shows one line per question, handy for ordering the whole exam. The arrow next to it hides the answers." },
         { target: "exam-freeze", title: "Freeze", text: "Copies the questions into the exam folder so that the exam is fixed. “Unfreeze” takes that back as long as it has not been written." },
+        { target: "exam-scans", title: "Scans", text: "After the exam: read the scanned booklets and decide the doubtful cases. Possible once the exam has been printed." },
         { target: "exam-print", title: "Print", text: "Typesets booklet, answer sheet and answer key as PDF files in the exam folder." },
       ],
     },

@@ -1,0 +1,273 @@
+<script>
+  import { onDestroy, tick } from "svelte";
+  import Icon from "./Icon.svelte";
+  import { call } from "../lib/api.js";
+  import { errorText, t } from "../lib/i18n.svelte.js";
+  import { app, showToast } from "../lib/state.svelte.js";
+
+  // The exam's scans: read the PDFs from the copier, decide the doubtful cases one by one with the keyboard, and see
+  // which booklets came back and what went wrong on the way. Everything is kept in the exam's folder "Scans";
+  // `exam` is the exam as get_exam answers, `onclose` leads back to the exam.
+  let { exam, onclose } = $props();
+
+  let summary = $state(null);
+  let reading = $state(false);
+  let progress = $state(null);
+  let path = $state("");
+  let showDecided = $state(false);
+  let index = $state(0);
+  let crops = $state({});
+  let entry = $state("");
+  let entryField = $state(null);
+  let poll = null;
+
+  async function load() {
+    try {
+      summary = await call("scan_summary", exam.path);
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  }
+  load();
+  onDestroy(() => clearInterval(poll));
+
+  const cases = $derived((summary?.cases ?? []).filter((c) => showDecided || !c.decided));
+  const current = $derived(cases[Math.min(index, cases.length - 1)] ?? null);
+  const bookletCount = $derived((summary?.booklets.length ?? 0) + (summary?.unread.length ?? 0));
+
+  $effect(() => {
+    const c = current;
+    if (!c?.crop || crops[c.crop]) return;
+    call("scan_crop", exam.path, c.crop).then((url) => (crops = { ...crops, [c.crop]: url })).catch(() => {});
+  });
+
+  $effect(() => {
+    const c = current;
+    // An unclear student number comes with its question mark selected, so that typing the digit replaces it.
+    entry = c?.decided ? String(c.decided.value ?? "") : c?.kind === "student" ? (c.reading ?? "") : "";
+    if (c && c.kind !== "box") {
+      tick().then(() => {
+        entryField?.focus();
+        const at = entry.indexOf("?");
+        if (at >= 0) entryField?.setSelectionRange(at, at + 1);
+      });
+    }
+  });
+
+  async function readFiles(files) {
+    if (!files.length) return;
+    reading = true;
+    poll = setInterval(async () => {
+      try { progress = await call("scan_progress"); } catch { /* the next poll tries again */ }
+    }, 400);
+    try {
+      summary = await call("read_scans", exam.path, files);
+      index = 0;
+      path = "";
+      showToast(t("scans.readDone", { pages: summary.pages }));
+    } catch (err) {
+      showToast(errorText(err));
+      await load();
+    } finally {
+      clearInterval(poll);
+      reading = false;
+      progress = null;
+    }
+  }
+
+  async function pick() {
+    const picked = await call("pick_file", "", "pdf").catch((err) => showToast(errorText(err)));
+    if (picked) readFiles([picked]);
+  }
+
+  async function forget(file) {
+    try {
+      summary = await call("forget_scan", exam.path, file);
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  }
+
+  async function decide(value) {
+    if (!current) return;
+    try {
+      summary = await call("decide_case", exam.path, current.key, value);
+      // Without the decided cases the list shrinks under the cursor, so the same place shows the next case.
+      if (showDecided && value !== null) index += 1;
+      index = Math.max(0, Math.min(index, cases.length - 1));
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  }
+
+  function move(step) {
+    index = Math.max(0, Math.min(index + step, cases.length - 1));
+  }
+
+  function keys(event) {
+    if (!current || reading || event.ctrlKey || event.altKey || event.metaKey) return;
+    const typing = event.target.closest?.("input, textarea, select");
+    if (event.key === "ArrowRight" || (event.key === "Enter" && !typing && current.decided)) { move(1); event.preventDefault(); return; }
+    if (event.key === "ArrowLeft") { move(-1); event.preventDefault(); return; }
+    if (typing || current.kind !== "box") return;
+    const k = event.key.toLowerCase();
+    if (k === "x" || k === "k" || k === "1") { decide("ticked"); event.preventDefault(); }
+    else if (k === "l" || k === "e" || k === "0") { decide("empty"); event.preventDefault(); }
+    else if (k === "backspace" && current.decided) { decide(null); event.preventDefault(); }
+  }
+
+  function submitEntry(event) {
+    event.preventDefault();
+    if (entry.trim()) decide(entry.trim());
+  }
+
+  function caseTitle(c) {
+    if (c.kind === "box") return t("scans.case.box", { booklet: c.booklet, page: c.page, question: c.question, option: c.option });
+    if (c.kind === "student") return t("scans.case.student", { booklet: c.booklet, page: c.page });
+    return t("scans.case.points", { booklet: c.booklet, page: c.page, question: c.question });
+  }
+
+  function caseWhy(c) {
+    if (c.kind === "box") return t(`scans.reason.${c.reason}`);
+    if (c.kind === "student") return c.reading ? t("scans.studentRead", { reading: c.reading }) : t("scans.studentNone");
+    return c.reading ? t("scans.pointsRead", { reading: c.reading.replace(/,/g, ", ") }) : t("scans.pointsNone");
+  }
+
+  function decisionText(c) {
+    if (!c.decided) return "";
+    if (c.kind === "box") return t(c.decided.state === "ticked" ? "scans.ticked" : "scans.empty");
+    if (c.kind === "points") return t("scans.pointsValue", { n: Number(c.decided.value).toLocaleString() });
+    return c.decided.value;
+  }
+
+  function problemText(p) {
+    const key = `scans.problem.${p.code}`;
+    const text = t(key, { ...p, missing: (p.missing ?? []).join(", "), reasons: (p.reasons ?? []).join(", ") });
+    return text === key ? `${p.code}${p.message ? ": " + p.message : ""}` : text;
+  }
+
+  const where = (p) => (p.file ? t("scans.where", { file: p.file, page: p.page }) : "");
+</script>
+
+<svelte:window onkeydown={keys} />
+
+<div class="exam-shell scan-shell">
+  <header class="editor-bar">
+    <button class="btn ghost" onclick={onclose}><Icon name="back" />{t("exams.backToExam")}</button>
+    <b class="exam-title">{exam.title}</b>
+    <span class="tag">{t("scans.title")}</span>
+    <span class="spacer"></span>
+    {#if summary?.sources.length}
+      <button class="btn ghost" onclick={() => call("open_scans_folder", exam.path).catch((err) => showToast(errorText(err)))}><Icon name="folder" />{t("scans.folder")}</button>
+    {/if}
+    {#if app.info?.dialogs}
+      <button class="btn primary" disabled={reading} onclick={pick}><Icon name="upload" />{t("scans.read")}</button>
+    {/if}
+  </header>
+
+  {#if !app.info?.dialogs}
+    <form class="scan-path" onsubmit={(e) => { e.preventDefault(); if (path.trim()) readFiles([path.trim()]); }}>
+      <input class="input" bind:value={path} placeholder={t("scans.pathPlaceholder")} spellcheck="false" />
+      <button class="btn primary" type="submit" disabled={reading || !path.trim()}><Icon name="upload" />{t("scans.read")}</button>
+    </form>
+  {/if}
+
+  {#if reading}
+    <div class="scan-progress" role="status">
+      <div class="spinner"></div>
+      <span>{progress ? t("scans.reading", progress) : t("scans.readingStart")}</span>
+      {#if progress}<div class="bar"><div style:width={`${(100 * progress.page) / progress.pages}%`}></div></div>{/if}
+    </div>
+  {/if}
+
+  {#if summary && !summary.sources.length && !reading}
+    <div class="empty scan-empty">
+      <div class="mark"><Icon name="upload" /></div>
+      <p>{t("scans.none")}</p>
+      <p class="hint">{t("scans.noneHint")}</p>
+    </div>
+  {:else if summary}
+    <div class="exam-totals">
+      <span><b>{summary.pages}</b> {t("scans.pages")}</span>
+      <span><b>{summary.booklets.length}</b> {t("scans.bookletsOf", { n: bookletCount })}</span>
+      <span class:warn-text={summary.open > 0}><b>{summary.open}</b> {t("scans.open")}</span>
+      {#if summary.problems.length}<span class="tag red">{t("scans.problems", { n: summary.problems.length })}</span>{/if}
+      <span class="spacer"></span>
+      <label class="check-line"><input type="checkbox" bind:checked={showDecided} onchange={() => (index = 0)} />{t("scans.showDecided")}</label>
+    </div>
+
+    <div class="scan-split">
+      <section class="scan-case" aria-label={t("scans.cases")}>
+        {#if current}
+          <div class="case-head">
+            <button class="icon-btn" aria-label={t("scans.prev")} title={t("scans.prev")} disabled={index === 0} onclick={() => move(-1)}><Icon name="back" /></button>
+            <span class="case-count">{t("scans.caseOf", { n: Math.min(index, cases.length - 1) + 1, total: cases.length })}</span>
+            <button class="icon-btn flip" aria-label={t("scans.next")} title={t("scans.next")} disabled={index >= cases.length - 1} onclick={() => move(1)}><Icon name="back" /></button>
+            <span class="spacer"></span>
+            {#if current.decided}<span class="tag ok"><Icon name="check" />{decisionText(current)}</span>{/if}
+          </div>
+          <h3>{caseTitle(current)}</h3>
+          <p class="hint">{caseWhy(current)}</p>
+          <div class="case-crop">
+            {#if current.crop && crops[current.crop]}<img src={crops[current.crop]} alt={caseTitle(current)} />
+            {:else if current.crop}<div class="spinner"></div>{/if}
+          </div>
+          {#if current.kind === "box"}
+            <div class="case-actions">
+              <button class="btn" class:primary={current.decided?.state === "ticked"} onclick={() => decide("ticked")}>
+                <Icon name="check" />{t("scans.ticked")}<kbd class="k">X</kbd></button>
+              <button class="btn" class:primary={current.decided?.state === "empty"} onclick={() => decide("empty")}>
+                {t("scans.empty")}<kbd class="k">L</kbd></button>
+              {#if current.decided}<button class="btn ghost" onclick={() => decide(null)}><Icon name="undo" />{t("scans.undo")}</button>{/if}
+            </div>
+            <p class="hint">{t("scans.keysBox")}</p>
+          {:else}
+            <form class="case-actions" onsubmit={submitEntry}>
+              <input class="input" bind:this={entryField} bind:value={entry} inputmode={current.kind === "student" ? "numeric" : "decimal"}
+                placeholder={t(current.kind === "student" ? "scans.studentPlaceholder" : "scans.pointsPlaceholder")} spellcheck="false" />
+              <button class="btn primary" type="submit" disabled={!entry.trim()}><Icon name="check" />{t("scans.decide")}</button>
+              {#if current.decided}<button class="btn ghost" type="button" onclick={() => decide(null)}><Icon name="undo" />{t("scans.undo")}</button>{/if}
+            </form>
+            <p class="hint">{t(current.kind === "student" ? "scans.keysStudent" : "scans.keysPoints")}</p>
+          {/if}
+        {:else}
+          <div class="empty"><div class="mark"><Icon name="check" /></div><p>{t(summary.cases.length ? "scans.allDecided" : "scans.noCases")}</p></div>
+        {/if}
+      </section>
+
+      <aside class="scan-side">
+        {#if summary.problems.length}
+          <h3 class="pane-title">{t("scans.problemsTitle")}</h3>
+          <ul class="scan-problems">
+            {#each summary.problems as p, i (i)}<li><Icon name="warn" /><span>{problemText(p)}{#if where(p)}<small>{where(p)}</small>{/if}</span></li>{/each}
+          </ul>
+        {/if}
+        <h3 class="pane-title">{t("scans.bookletsTitle")}</h3>
+        <table class="scan-booklets">
+          <thead><tr><th>{t("scans.booklet")}</th><th>{t("scans.who")}</th><th>{t("scans.state")}</th></tr></thead>
+          <tbody>
+            {#each summary.booklets as b (b.booklet)}
+              <tr>
+                <td>{b.booklet}</td>
+                <td>{b.name || b.student_number || "—"}{#if b.name && b.student_number}<small>{b.student_number}</small>{/if}</td>
+                <td>{#if b.missing_pages.length}<span class="tag red">{t("scans.missingPages", { pages: b.missing_pages.join(", ") })}</span>
+                  {:else if b.open}<span class="tag warn">{t("scans.bookletOpen", { n: b.open })}</span>
+                  {:else}<span class="tag ok"><Icon name="check" />{t("scans.bookletDone")}</span>{/if}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if summary.unread.length}
+          <p class="hint">{t("scans.unread", { n: summary.unread.length, list: summary.unread.map((u) => u.booklet).join(", ") })}</p>
+        {/if}
+        <h3 class="pane-title">{t("scans.sources")}</h3>
+        <ul class="scan-sources">
+          {#each summary.sources as s (s.file)}
+            <li><Icon name="file" /><span>{s.file}<small>{t("scans.sourcePages", { n: s.pages })}</small></span>
+              <button class="icon-btn small-icon danger" title={t("scans.forget")} aria-label={t("scans.forget")} disabled={reading} onclick={() => forget(s.file)}><Icon name="remove" /></button></li>
+          {/each}
+        </ul>
+      </aside>
+    </div>
+  {/if}
+</div>

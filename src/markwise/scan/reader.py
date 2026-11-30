@@ -18,7 +18,7 @@ Pipeline per page:
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import cv2
@@ -343,8 +343,14 @@ def read_page_image(
     thresholds: Thresholds | None = None,
     dpi: float = RENDER_DPI,
     keep_image: bool = False,
+    layout_for=None,
 ) -> PageResult:
-    """Read one page given as a greyscale image rendered at ``dpi``."""
+    """Read one page given as a greyscale image rendered at ``dpi``.
+
+    ``layout_for``, if given, is called with the decoded QR payload (or None) once the page is straightened, and
+    returns the layout whose boxes are to be read, or None to read none: a booklet's pages each have their own boxes,
+    and only the QR code says which page of which booklet this is. ``layout`` then only needs the frame (corner
+    marks and QR code), which is the same on every page."""
     layout = layout or build_layout()
     t = thresholds or Thresholds()
     page = PageResult(page_index=page_index, pixels_per_mm=CANVAS_PX_PER_MM, margin_mm=CANVAS_MARGIN_MM)
@@ -401,6 +407,8 @@ def read_page_image(
         if page.qr is None:
             page.problems.append(Problem("qr_foreign", f"QR-Code gehört nicht zu Markwise: {text!r}"))
 
+    if layout_for is not None:
+        layout = layout_for(page.qr) or replace(layout, boxes=[])
     page.boxes = _read_boxes(dark, layout, t)
     page.student_number = _student_number(page.boxes, layout, page.problems)
     if keep_image:

@@ -7,6 +7,7 @@
   import NewExamDialog from "../components/NewExamDialog.svelte";
   import PrintExamDialog from "../components/PrintExamDialog.svelte";
   import ParticipantsDialog from "../components/ParticipantsDialog.svelte";
+  import ScanReview from "../components/ScanReview.svelte";
   import { ask } from "../lib/confirm.svelte.js";
   import { call } from "../lib/api.js";
   import { errorText, findingText, t } from "../lib/i18n.svelte.js";
@@ -34,6 +35,7 @@
   const questions = $derived(store.questions);
   let editing = $state(null); // the question opened from the exam, changed in place as on the Questions page
   let editSaving = $state(0);
+  let scanning = $state(false); // the scans of the open exam instead of its questions
   let newOpen = $state(false);
   let printOpen = $state(false);
   let participantsOpen = $state(false);
@@ -76,6 +78,7 @@
     try {
       const [exam] = await Promise.all([call("get_exam", path), loadQuestions()]);
       current = exam;
+      scanning = recall("exams", modulePath).scanning === exam.path;
       closed = recall("exams", modulePath).closed?.[exam.path] ?? [];
       fillingKey = null;
       chosenKey = null;
@@ -85,8 +88,16 @@
     }
   }
 
+  function showScans(on) {
+    scanning = on;
+    remember("exams", modulePath, { scanning: on ? current.path : null });
+  }
+
+  const printed = $derived((current?.printed ?? []).some((f) => f.name === "layout.json"));
+
   function closeExam() {
     current = null;
+    scanning = false;
     remember("exams", modulePath, { open: null });
     call("list_exams", modulePath).then((list) => (exams = list)).catch(() => {});
   }
@@ -821,15 +832,19 @@
         </div>
       </div>
     {/if}
-    <!-- Hidden, not closed, while a question is being edited: search, filters and scroll positions stay. -->
-    <div class="exam-shell" style:display={editing ? "none" : null}>
+    {#if scanning && !editing}
+      <ScanReview exam={current} onclose={() => showScans(false)} />
+    {/if}
+    <!-- Hidden, not closed, while a question is being edited or the scans are open: search, filters and scroll
+         positions stay. -->
+    <div class="exam-shell" style:display={editing || scanning ? "none" : null}>
       <header class="editor-bar">
         <button class="btn ghost" onclick={closeExam}><Icon name="back" />{t("exams.back")}</button>
         <b class="exam-title">{current.title}</b>
         <span class="tag">{formatDate(current.date)}</span>
         <span class="tag">{current.semester}</span>
         <span class="spacer"></span>
-        <button class="btn ghost" onclick={() => call("reveal", current.path).catch((err) => showToast(errorText(err)))}><Icon name="folder" />{t("modules.reveal")}</button>
+        <button class="icon-btn" title={t("modules.reveal")} aria-label={t("modules.reveal")} onclick={() => call("reveal", current.path).catch((err) => showToast(errorText(err)))}><Icon name="folder" /></button>
         <span class="freeze-tools" data-tour="exam-freeze">
           {#if locked}
             <span class="tag ok" title={t("freeze.frozenHint", { folder: current.frozen.folder })}><Icon name="lock" />{t("freeze.frozenTag", { date: formatDate(current.frozen.at) })}</span>
@@ -838,6 +853,8 @@
             <button class="btn ghost" title={t("freeze.hint")} disabled={freezing || !asked.length} onclick={freezeExam}><Icon name="lock" />{t("freeze.action")}</button>
           {/if}
         </span>
+        <button class="btn" data-tour="exam-scans" title={t(printed ? "exams.scansHint" : "err.scan_not_printed")} disabled={!printed}
+          onclick={() => showScans(true)}><Icon name="upload" />{t("exams.scans")}</button>
         <button class="btn primary" data-tour="exam-print" onclick={() => (printOpen = true)}><Icon name="print" />{t("exams.print")}</button>
       </header>
       {#if locked}

@@ -1,0 +1,215 @@
+"""Reading scanned booklets back into an exam, with invented exams and machine-made ticks only."""
+
+from __future__ import annotations
+
+import json
+
+import cv2
+import numpy as np
+import pymupdf
+import pytest
+
+from markwise import booklet, scans
+from markwise.exam import Exam
+from markwise.module import Module
+
+from test_booklet import exam, shuffled  # noqa: F401 (fixtures)
+
+DPI = 200
+
+
+def _pages(pdf):
+    for page in pymupdf.open(pdf):
+        pix = page.get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY)
+        yield np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width).copy()
+
+
+def _centre(layout, box):
+    return (layout.origin[0] + box.x) * DPI / 25.4, (layout.origin[1] + box.y) * DPI / 25.4
+
+
+def tick(img, layout, box):
+    cx, cy = _centre(layout, box)
+    r = box.size * 0.3 * DPI / 25.4
+    cv2.line(img, (int(cx - r), int(cy - r)), (int(cx + r), int(cy + r)), 0, 4)
+    cv2.line(img, (int(cx - r), int(cy + r)), (int(cx + r), int(cy - r)), 0, 4)
+
+
+def blacken(img, layout, box):
+    cx, cy = _centre(layout, box)
+    r = box.size * 0.45 * DPI / 25.4
+    cv2.rectangle(img, (int(cx - r), int(cy - r)), (int(cx + r), int(cy + r)), 0, -1)
+
+
+def write_pdf(images, path):
+    doc = pymupdf.open()
+    for img in images:
+        page = doc.new_page(width=595.28, height=841.89)
+        page.insert_image(page.rect, stream=cv2.imencode(".png", img)[1].tobytes())
+    doc.save(path)
+    return path
+
+
+def filled_in(exam: Exam, mark):
+    """The printed booklets as page images, with `mark(img, layout, box, info, page)` applied to every box."""
+    printed = booklet.print_exam(exam, booklets=2)
+    lf = printed.folder / booklet.LAYOUT_FILE
+    data = json.loads(lf.read_text(encoding="utf-8"))
+    pdf = next(p for p in printed.files if p.name in ("Exam booklet with answers.pdf", "Klausurheft mit Antworten.pdf"))
+    images = []
+    for n, img in enumerate(_pages(pdf)):
+        page = n % printed.pages_per_booklet + 1
+        info = data["booklets"][n // printed.pages_per_booklet]
+        layout = booklet.page_layout(lf, page, info["variant"], student=not info["personal"])
+        for box in layout.boxes:
+            mark(img, layout, box, info, page)
+        images.append(img)
+    return images, data
+
+
+def a_everywhere(img, layout, box, info, page):
+    """Option a of every question, student number 1234567, one point for every free-text answer."""
+    if box.kind == "answer" and box.option == "a":
+        tick(img, layout, box)
+    elif box.kind == "student" and box.digit == box.digit_position + 1:
+        tick(img, layout, box)
+    elif box.kind == "points" and box.option == "1":
+        tick(img, layout, box)
+
+
+def test_booklets_come_back_by_the_options_of_the_exam_whatever_the_shuffled_letters(shuffled, tmp_path):
+    images, layout = filled_in(shuffled, a_everywhere)
+    result = scans.read_scan(shuffled, write_pdf(images, tmp_path / "scan.pdf"))
+    assert result["open"] == 0 and result["problems"] == []
+    assert (scans.folder_of(shuffled) / "scan.pdf").exists()  # the scan is kept in the exam
+    places = {(q.pool, q.id): n for n, q in enumerate(shuffled.questions, 1)}
+    booklets = {b["booklet"]: b for b in result["booklets"]}
+    assert set(booklets) == {b["booklet"] for b in layout["booklets"]}
+    for info in layout["booklets"]:
+        got = booklets[info["booklet"]]
+        for q in layout["variants"][str(info["variant"])]["questions"]:
+            assert got["answers"][places[(q["pool"], q["id"])]] == [q["options"]["a"]]
+        if info["personal"]:
+            assert got["name"] and got["student_number"].startswith("100000")  # from the participant list
+        else:
+            assert got["student_number"] == "1234567"  # read from the grid of the spare booklet
+    # Groups shuffle the options: the same letter stands for different options in different groups.
+    chosen = {tuple(sorted(b["answers"][1])) for b in result["booklets"]}
+    assert len(chosen) > 1
+
+
+def test_a_doubtful_box_waits_for_a_decision_which_is_logged(shuffled, tmp_path):
+    def mark(img, layout, box, info, page):
+        if info["booklet"] == "001" and box.kind == "answer" and box.question == 2 and box.option == "b":
+            blacken(img, layout, box)  # a correction, or a very heavy tick: a person decides
+        else:
+            a_everywhere(img, layout, box, info, page)
+
+    images, layout = filled_in(shuffled, mark)
+    result = scans.read_scan(shuffled, write_pdf(images, tmp_path / "scan.pdf"))
+    assert result["open"] == 1
+    case = result["cases"][0]
+    assert (case["key"], case["kind"], case["reason"]) == ("001/q2b", "box", "filled")
+    assert (scans.folder_of(shuffled) / case["crop"]).exists()
+    one = next(b for b in result["booklets"] if b["booklet"] == "001")
+    assert one["open"] == 1 and len(one["answers"][case["exam_question"]]) == 1  # only a, b is not counted yet
+
+    result = scans.decide(shuffled, "001/q2b", "ticked", by="Erika Beispiel")
+    one = next(b for b in result["booklets"] if b["booklet"] == "001")
+    assert result["open"] == 0 and len(one["answers"][case["exam_question"]]) == 2
+    assert result["cases"][0]["decided"]["by"] == "Erika Beispiel"
+    log = (scans.folder_of(shuffled) / scans.LOG).read_text(encoding="utf-8").splitlines()
+    assert json.loads(log[-1])["decision"] == {"state": "ticked"}
+
+    with pytest.raises(scans.ScanError):
+        scans.decide(shuffled, "001/q2b", "maybe")
+    with pytest.raises(scans.ScanError):
+        scans.decide(shuffled, "001/q9z", "ticked")
+
+
+def test_missing_twice_scanned_and_unknown_pages_are_listed(shuffled, tmp_path):
+    images, layout = filled_in(shuffled, a_everywhere)
+    result = scans.read_scan(shuffled, write_pdf(images[:-1], tmp_path / "first.pdf"))
+    assert [p["code"] for p in result["problems"]] == ["booklet_incomplete"]
+    blank = np.full_like(images[0], 255)
+    result = scans.read_scan(shuffled, write_pdf([images[-1], images[0], blank], tmp_path / "second.pdf"))
+    codes = sorted(p["code"] for p in result["problems"])
+    assert codes == ["page_twice", "page_unassigned"]
+    with pytest.raises(scans.ScanError) as refused:
+        scans.read_scan(shuffled, tmp_path / "second.pdf")  # the same file once more
+    assert refused.value.code == "scan_known"
+    result = scans.remove_scan(shuffled, "second.pdf")
+    assert [p["code"] for p in result["problems"]] == ["booklet_incomplete"]
+
+
+def test_an_unclear_student_number_and_point_strip_are_cases(exam, tmp_path):
+    def mark(img, layout, box, info, page):
+        if box.kind == "student" and box.digit_position == 2:
+            return  # the third digit left out
+        if box.kind == "points":
+            return  # the free-text answer not marked yet
+        a_everywhere(img, layout, box, info, page)
+
+    images, _ = filled_in(exam, mark)
+    result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    kinds = sorted((c["booklet"], c["kind"]) for c in result["cases"])
+    assert kinds == [("001", "points"), ("001", "student"), ("002", "points"), ("002", "student")]
+    student = next(c for c in result["cases"] if c["kind"] == "student" and c["booklet"] == "001")
+    assert student["reading"] == "12?4567" and (scans.folder_of(exam) / student["crop"]).exists()
+    scans.decide(exam, "001/student", "1234567")
+    result = scans.decide(exam, "001/points:2", "1,5")
+    one = next(b for b in result["booklets"] if b["booklet"] == "001")
+    assert one["student_number"] == "1234567" and one["points"][2] == 1.5
+    with pytest.raises(scans.ScanError):
+        scans.decide(exam, "002/points:2", "0.3")
+
+
+def test_reading_needs_a_print(exam, tmp_path):
+    fresh = Exam.create(Module.around(exam.root), "Unprinted", "2027-03-01", "en", "inline", author="")
+    with pytest.raises(scans.ScanError) as refused:
+        scans.read_scan(fresh, write_pdf([np.full((100, 100), 255, np.uint8)], tmp_path / "x.pdf"))
+    assert refused.value.code == "scan_not_printed"
+
+
+def test_the_command_line_reads_lists_and_decides(exam, tmp_path, capsys):
+    from markwise import cli
+
+    def mark(img, layout, box, info, page):
+        if box.kind != "points":
+            a_everywhere(img, layout, box, info, page)
+
+    images, _ = filled_in(exam, mark)
+    scan = write_pdf(images, tmp_path / "scan.pdf")
+    assert cli.main(["exam", "scan", str(exam.root), str(scan)]) == 0
+    assert "2 doubtful cases open" in capsys.readouterr().out
+    assert cli.main(["exam", "cases", str(exam.root), "--json"]) == 0
+    keys = [c["key"] for c in json.loads(capsys.readouterr().out)]
+    assert keys == ["001/points:2", "002/points:2"]
+    assert cli.main(["exam", "decide", str(exam.root), "001/points:2"]) != 0  # no value
+    assert cli.main(["exam", "decide", str(exam.root), "001/points:2", "2", "--by", "Erika Beispiel"]) == 0
+    assert "1 doubtful cases open" in capsys.readouterr().out
+    assert cli.main(["exam", "decide", str(exam.root), "001/points:2", "--undo"]) == 0
+    capsys.readouterr()
+    assert cli.main(["exam", "scan", str(exam.root), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["open"] == 2
+
+
+def test_the_interface_reads_decides_and_shows_only_crops_of_the_exam(shuffled, tmp_path):
+    from markwise.app.api import Api
+
+    def mark(img, layout, box, info, page):
+        if info["booklet"] == "002" and box.kind == "answer" and box.question == 1 and box.option == "c":
+            blacken(img, layout, box)
+        else:
+            a_everywhere(img, layout, box, info, page)
+
+    images, _ = filled_in(shuffled, mark)
+    api = Api()
+    result = api.read_scans(str(shuffled.root), [str(write_pdf(images, tmp_path / "scan.pdf"))])["data"]
+    assert result["open"] == 1 and api.scan_progress()["data"] is None
+    case = result["cases"][0]
+    assert api.scan_crop(str(shuffled.root), case["crop"])["data"].startswith("data:image/png;base64,")
+    assert api.scan_crop(str(shuffled.root), "readings.json")["code"] == "file_missing"
+    assert api.scan_crop(str(shuffled.root), "../exam.toml")["code"] == "file_missing"
+    assert api.decide_case(str(shuffled.root), case["key"], "empty")["data"]["open"] == 0
+    assert api.read_scans(str(shuffled.root), [str(tmp_path / "scan.pdf")])["code"] == "scan_known"

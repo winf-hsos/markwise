@@ -1,0 +1,445 @@
+"""Reading the scanned booklets of an exam, and the doubtful cases.
+
+The examiner drops one or more PDFs from the copier into the exam. Each PDF is copied into the exam's folder
+`Scans`, and each of its pages is read once: the QR code says which page of which booklet it is, and the boxes of
+exactly that page, as `layout.json` of the last print lists them, are measured. What was read goes into
+`Scans/readings.json`; a further PDF (a second batch, a page scanned again) adds its pages.
+
+From the readings, :func:`summary` puts every booklet together: the options ticked for each question (by the
+question's own option identifiers, whatever the shuffled booklet printed), its student number, and what needs a
+person's look. Only uncertain marks become doubtful cases: a box that is half filled, blackened or very faint, a
+student number that cannot be read, a point strip with no box or several boxes ticked. Each case comes with an
+image crop in `Scans/crops`, and the examiner's decision goes into `Scans/decisions.json`, which re-reading leaves
+alone; every decision is also appended to `Scans/decisions.log`. Problems that no decision can solve (a page that
+belongs to no booklet, to another exam, or was scanned twice, a booklet with pages missing) are listed apart.
+
+Scans, crops and decisions hold personal data and stay in the exam folder, as the scans themselves do.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pymupdf
+
+from . import participants as participant_list
+from .booklet import FILES, LAYOUT_FILE, exam_code, page_layout
+from .exam import Exam
+from .scan.model import DOUBTFUL, TICKED, PageResult
+from .scan.reader import CANVAS_MARGIN_MM, CANVAS_PX_PER_MM, RENDER_DPI, pdf_page_images, read_page_image
+
+FOLDER = "Scans"
+READINGS = "readings.json"
+DECISIONS = "decisions.json"
+LOG = "decisions.log"
+CROPS = "crops"
+VERSION = 1
+
+TICKED_STATE, EMPTY_STATE = "ticked", "empty"
+
+
+class ScanError(Exception):
+    def __init__(self, code: str, message: str, **params):
+        super().__init__(message)
+        self.code = code
+        self.params = {k: str(v) for k, v in params.items()}
+
+
+def folder_of(exam: Exam) -> Path:
+    return exam.root / FOLDER
+
+
+def layout_file(exam: Exam) -> Path:
+    files = FILES[exam.language if exam.language in FILES else "de"]
+    return exam.root / files["folder"] / LAYOUT_FILE
+
+
+def _now() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def _load(path: Path, default):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+
+
+def _save(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def readings(exam: Exam) -> dict:
+    return _load(folder_of(exam) / READINGS, {"version": VERSION, "sources": [], "pages": []})
+
+
+def decisions(exam: Exam) -> dict:
+    return _load(folder_of(exam) / DECISIONS, {})
+
+
+# --- reading ------------------------------------------------------------------------------------
+
+
+def _digest(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _copy_in(folder: Path, source: Path) -> tuple[Path, str]:
+    """The PDF in the exam's scan folder: copied there unless it already is; the same file twice is refused."""
+    digest = _digest(source)
+    for known in readings_sources(folder):
+        if known.get("sha256") == digest:
+            raise ScanError("scan_known", f"{source.name} has been read already as {known['file']}", file=known["file"])
+    if source.resolve().parent == folder.resolve():
+        return source, digest
+    target = folder / source.name
+    n = 2
+    while target.exists():
+        target = folder / f"{source.stem} ({n}){source.suffix}"
+        n += 1
+    shutil.copy2(source, target)
+    return target, digest
+
+
+def readings_sources(folder: Path) -> list[dict]:
+    return _load(folder / READINGS, {"sources": []}).get("sources", [])
+
+
+def _box_bounds(boxes) -> tuple[float, float, float, float]:
+    xs0 = [b.x - b.size / 2 for b in boxes]
+    ys0 = [b.y - b.size / 2 for b in boxes]
+    xs1 = [b.x + b.size / 2 for b in boxes]
+    ys1 = [b.y + b.size / 2 for b in boxes]
+    return min(xs0), min(ys0), max(xs1), max(ys1)
+
+
+def _crop(canvas: np.ndarray, bounds, marks, path: Path, pad: tuple[float, float, float, float] = (5, 5, 5, 5)) -> None:
+    """Save the region around a group of boxes (padded left, top, right, bottom in mm), with a blue frame around
+    each box that needs a look."""
+    ppm = CANVAS_PX_PER_MM
+
+    def px(v: float) -> int:
+        return int(round((v + CANVAS_MARGIN_MM) * ppm))
+
+    x0, y0, x1, y1 = bounds
+    h, w = canvas.shape
+    left, top = max(px(x0 - pad[0]), 0), max(px(y0 - pad[1]), 0)
+    right, bottom = min(px(x1 + pad[2]), w), min(px(y1 + pad[3]), h)
+    image = cv2.cvtColor(canvas[top:bottom, left:right], cv2.COLOR_GRAY2BGR)
+    for mx, my, size in marks:
+        half = size / 2 + 0.9
+        cv2.rectangle(image, (px(mx - half) - left, px(my - half) - top), (px(mx + half) - left, px(my + half) - top),
+                      (227, 158, 0), 2)  # #009ee3 in BGR
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path), image)
+
+
+def _page_record(result: PageResult, source: str, booklet_info: dict | None, crops: Path, layout_boxes) -> dict:
+    qr = result.qr or {}
+    record = {
+        "source": source, "index": result.page_index, "exam": qr.get("exam"), "booklet": qr.get("bk"),
+        "page": int(qr["page"]) if qr.get("page", "").isdigit() else None,
+        "variant": int(qr["var"]) if qr.get("var", "").lstrip("-").isdigit() else None,
+        "problems": [{"code": p.code, "message": p.message} for p in result.problems if p.code != "student_number_empty"
+                     and p.code != "student_number_unclear"],
+        "student_number": result.student_number,
+        "boxes": {b.id: {"kind": b.kind, "state": b.state, "reason": b.reason, "fill": b.fill_ratio,
+                         "question": b.question, "option": b.option, "digit_position": b.digit_position,
+                         "digit": b.digit} for b in result.boxes},
+        "crops": {},
+    }
+    if result.image is None or not result.boxes or booklet_info is None:
+        return record
+    found = {b.id: b for b in result.boxes}
+    stem = f"{record['booklet']}-{record['page']}"
+    # Answers and point strips: one crop per question that has a doubtful box (or a strip that needs a look).
+    groups: dict[tuple[str, int], list] = {}
+    for spec in layout_boxes:
+        if spec.kind in ("answer", "points"):
+            groups.setdefault((spec.kind, spec.question), []).append(spec)
+    for (kind, number), specs in groups.items():
+        readings_ = [found[s.id] for s in specs if s.id in found]
+        doubtful = [b for b in readings_ if b.state == DOUBTFUL]
+        strip_unclear = kind == "points" and sum(b.state == TICKED for b in readings_) != 1
+        if not doubtful and not strip_unclear:
+            continue
+        name = f"{stem}-{'q' if kind == 'answer' else 'p'}{number}.png"
+        marks = [(b.x, b.y, s.size) for s, b in zip(specs, readings_) if b.state == DOUBTFUL]
+        # an answer wide enough to the right for the options' text, which may matter to judge a correction; the
+        # point strip at the right margin with its label to the left
+        pad = (8, 8, 90, 4) if kind == "answer" else (40, 6, 6, 6)
+        _crop(result.image, _box_bounds(specs), marks, crops / name, pad=pad)
+        record["crops"][f"{kind}:{number}"] = f"{CROPS}/{name}"
+    student = [s for s in layout_boxes if s.kind == "student"]
+    if student and not booklet_info.get("personal") and (result.student_number is None or "?" in result.student_number):
+        name = f"{stem}-student.png"
+        marks = [(found[s.id].x, found[s.id].y, s.size) for s in student if found[s.id].state == DOUBTFUL]
+        _crop(result.image, _box_bounds(student), marks, crops / name, pad=(12, 22, 8, 4))  # with the written digits
+        record["crops"]["student"] = f"{CROPS}/{name}"
+    return record
+
+
+def read_scan(exam: Exam, pdf: Path | str, progress=None) -> dict:
+    """Copy a scanned PDF into the exam and read its pages; returns the summary afterwards."""
+    pdf = Path(pdf)
+    if not pdf.is_file():
+        raise ScanError("scan_missing", f"{pdf} does not exist", path=pdf)
+    lf = layout_file(exam)
+    if not lf.exists():
+        raise ScanError("scan_not_printed", "the exam has not been printed yet, so there is nothing to read against")
+    layout = json.loads(lf.read_text(encoding="utf-8"))
+    if layout.get("version", 1) < 2:
+        raise ScanError("scan_old_print", "print the exam again: this print predates booklets that can be read")
+    booklets = {b["booklet"]: b for b in layout["booklets"]}
+    code = layout.get("exam") or exam_code(exam)
+    folder = folder_of(exam)
+    folder.mkdir(exist_ok=True)
+    stored, digest = _copy_in(folder, pdf)
+    frame = page_layout(lf, 0, layout["booklets"][0]["variant"], student=False)  # marks and sizes only, no boxes
+
+    def layout_for(qr):
+        if not qr or qr.get("exam") != code or qr.get("bk") not in booklets or not qr.get("page", "").isdigit():
+            return None
+        info = booklets[qr["bk"]]
+        return page_layout(lf, int(qr["page"]), info["variant"], student=not info["personal"])
+
+    data = readings(exam)
+    pages = []
+    with pymupdf.open(stored) as doc:
+        count = doc.page_count
+    for index, gray in enumerate(pdf_page_images(stored)):  # one page at a time: 300 dpi pages are large
+        if progress:
+            progress(index + 1, count)
+        chosen = {}
+
+        def remember(qr, _chosen=chosen):
+            _chosen["layout"] = layout_for(qr)
+            return _chosen["layout"]
+
+        result = read_page_image(gray, frame, index, dpi=RENDER_DPI, keep_image=True, layout_for=remember)
+        info = booklets.get((result.qr or {}).get("bk")) if (result.qr or {}).get("exam") == code else None
+        boxes = chosen["layout"].boxes if chosen.get("layout") else []
+        pages.append(_page_record(result, stored.name, info, folder / CROPS, boxes))
+    data["sources"].append({"file": stored.name, "sha256": digest, "pages": count, "read_at": _now()})
+    data["pages"].extend(pages)
+    data["exam"] = code
+    _save(folder / READINGS, data)
+    return summary(exam)
+
+
+def remove_scan(exam: Exam, file: str) -> dict:
+    """Forget a PDF and its pages (for one read by mistake); the file itself and the decisions stay."""
+    data = readings(exam)
+    if not any(s["file"] == file for s in data["sources"]):
+        raise ScanError("scan_unknown", f"{file} has not been read", file=file)
+    data["sources"] = [s for s in data["sources"] if s["file"] != file]
+    data["pages"] = [p for p in data["pages"] if p["source"] != file]
+    _save(folder_of(exam) / READINGS, data)
+    return summary(exam)
+
+
+# --- putting the booklets together -------------------------------------------------------------
+
+
+@dataclass
+class Case:
+    """Something only a person can decide: an uncertain box, a student number, a point strip."""
+
+    key: str  # "<booklet>/<box id>", "<booklet>/student" or "<booklet>/points:<n>"
+    kind: str  # "box", "student", "points"
+    booklet: str
+    page: int
+    question: int | None = None  # the number printed in this booklet
+    exam_question: int | None = None  # 1-based place in the exam as it was put together
+    option: str | None = None  # the printed letter
+    reason: str | None = None
+    reading: str | None = None  # what the scan read: "doubtful" or the unclear student number
+    crop: str | None = None
+    decided: dict | None = None
+
+
+@dataclass
+class Booklet:
+    booklet: str
+    variant: int
+    personal: bool
+    pages: list[int] = field(default_factory=list)
+    student_number: str | None = None
+    name: str = ""
+    answers: dict[int, list[str]] = field(default_factory=dict)  # exam question (1-based) -> chosen option ids
+    points: dict[int, float | None] = field(default_factory=dict)  # free text: exam question -> points ticked
+    open: int = 0  # cases still to decide
+    missing_pages: list[int] = field(default_factory=list)
+
+
+def _case_from(key: str, kind: str, rec: dict, **kw) -> Case:
+    return Case(key=key, kind=kind, booklet=rec["booklet"], page=rec["page"], **kw)
+
+
+def summary(exam: Exam) -> dict:
+    """Every booklet put together from its pages and the decisions, the open cases and the problems."""
+    data, decided = readings(exam), decisions(exam)
+    lf = layout_file(exam)
+    layout = json.loads(lf.read_text(encoding="utf-8")) if lf.exists() else {"booklets": [], "variants": {}}
+    booklets_info = {b["booklet"]: b for b in layout.get("booklets", [])}
+    code = layout.get("exam")
+    exam_ids = [(q.pool, q.id) for q in exam.questions]
+    people = {f"{p.booklet:03d}": p for p in participant_list.load(exam)}
+    problems: list[dict] = []
+    seen: dict[tuple[str, int], dict] = {}
+    for rec in data["pages"]:
+        where = {"file": rec["source"], "page": rec["index"] + 1}
+        own = [p for p in rec["problems"] if p["code"] not in ("qr_unreadable", "orientation_unknown")]
+        if rec["exam"] is None:  # no QR code read: why, as far as the reader knows
+            problems.append({"code": "page_unassigned", "reasons": [p["code"] for p in rec["problems"]], **where})
+            continue
+        if rec["exam"] != code:
+            problems.append({"code": "page_other_exam", "exam": rec["exam"], **where})
+            continue
+        if rec["booklet"] not in booklets_info or rec["page"] is None:
+            problems.append({"code": "page_unknown_booklet", "booklet": rec["booklet"], **where})
+            continue
+        if (rec["booklet"], rec["page"]) in seen:
+            first = seen[(rec["booklet"], rec["page"])]
+            problems.append({"code": "page_twice", "booklet": rec["booklet"], "booklet_page": rec["page"],
+                             "first_file": first["source"], "first_page": first["index"] + 1, **where})
+            continue
+        seen[(rec["booklet"], rec["page"])] = rec
+        problems.extend({"code": p["code"], "message": p["message"], "booklet": rec["booklet"], **where} for p in own)
+
+    pages_per_booklet = int(layout.get("pages_per_booklet") or 0)
+    by_booklet: dict[str, list[dict]] = {}
+    for (bk, _), rec in sorted(seen.items()):
+        by_booklet.setdefault(bk, []).append(rec)
+
+    cases: list[Case] = []
+    result: list[Booklet] = []
+    for bk, recs in by_booklet.items():
+        info = booklets_info[bk]
+        variant = layout["variants"][str(info["variant"])]
+        questions = {q["number"]: q for q in variant["questions"]}
+        place = {q["number"]: exam_ids.index((q["pool"], q["id"])) + 1 if (q["pool"], q["id"]) in exam_ids else None
+                 for q in variant["questions"]}
+        b = Booklet(bk, info["variant"], info["personal"], pages=[r["page"] for r in recs])
+        b.missing_pages = [n for n in range(1, pages_per_booklet + 1) if n not in b.pages]
+        if b.missing_pages:
+            problems.append({"code": "booklet_incomplete", "booklet": bk, "missing": b.missing_pages})
+        person = people.get(bk)
+        if info["personal"] and person:
+            b.student_number, b.name = person.student_number, person.name or person.last_name
+        strips: dict[int, dict] = {}
+        for rec in recs:
+            for box_id, box in rec["boxes"].items():
+                if box["kind"] == "answer":
+                    number = box["question"]
+                    target = place.get(number)
+                    if target is None:
+                        continue
+                    option = questions[number]["options"].get(box["option"], box["option"])
+                    state = box["state"]
+                    if state == DOUBTFUL:
+                        key = f"{bk}/{box_id}"
+                        made = decided.get(key)
+                        cases.append(_case_from(key, "box", rec, question=number, exam_question=target,
+                                                option=box["option"], reason=box["reason"], reading=state,
+                                                crop=rec["crops"].get(f"answer:{number}"), decided=made))
+                        state = made["state"] if made else None
+                    chosen = b.answers.setdefault(target, [])
+                    if state == TICKED_STATE and option not in chosen:
+                        chosen.append(option)
+                elif box["kind"] == "points":
+                    strips.setdefault(box["question"], {"rec": rec, "boxes": {}})["boxes"][box["option"]] = box["state"]
+            if rec.get("student_number") is not None and not info["personal"]:
+                b.student_number = rec["student_number"]
+                if "?" in rec["student_number"] or not rec["student_number"]:
+                    key = f"{bk}/student"
+                    made = decided.get(key)
+                    cases.append(_case_from(key, "student", rec, reading=rec["student_number"],
+                                            crop=rec["crops"].get("student"), decided=made))
+                    b.student_number = made["value"] if made else None
+            elif not info["personal"] and rec["page"] == 1:
+                key = f"{bk}/student"  # no box ticked at all in the grid
+                made = decided.get(key)
+                cases.append(_case_from(key, "student", rec, reading="", crop=rec["crops"].get("student"),
+                                        decided=made))
+                b.student_number = made["value"] if made else None
+        for number, strip in strips.items():
+            target = place.get(number)
+            ticked = [v for v, s in strip["boxes"].items() if s == TICKED and v != "h"]
+            half = strip["boxes"].get("h") == TICKED
+            clear = len(ticked) == 1 and all(s != DOUBTFUL for s in strip["boxes"].values())
+            if clear:
+                b.points[target] = float(ticked[0]) + (0.5 if half else 0)
+                continue
+            key = f"{bk}/points:{number}"
+            made = decided.get(key)
+            cases.append(_case_from(key, "points", strip["rec"], question=number, exam_question=target,
+                                    reading=",".join(sorted(ticked)) or "", crop=strip["rec"]["crops"].get(f"points:{number}"),
+                                    decided=made))
+            b.points[target] = float(made["value"]) if made else None
+        b.open = sum(1 for c in cases if c.booklet == bk and c.decided is None)
+        result.append(b)
+
+    unread = [{"booklet": bk, "personal": info["personal"]} for bk, info in booklets_info.items() if bk not in by_booklet]
+    return {
+        "exam": code,
+        "sources": data["sources"],
+        "booklets": [b.__dict__ for b in result],
+        "cases": [c.__dict__ for c in cases],
+        "open": sum(1 for c in cases if c.decided is None),
+        "problems": problems,
+        "unread": unread,
+        "pages": len(data["pages"]),
+    }
+
+
+# --- decisions ---------------------------------------------------------------------------------
+
+
+def decide(exam: Exam, key: str, value, by: str = "") -> dict:
+    """Record a person's decision on a case: "ticked" or "empty" for a box, the digits for a student number, the
+    points for a point strip; None takes a decision back. Every decision is also appended to the log."""
+    kind = "student" if key.endswith("/student") else "points" if "/points:" in key else "box"
+    if value is None:
+        entry = None
+    elif kind == "box":
+        if value not in (TICKED_STATE, EMPTY_STATE):
+            raise ScanError("decision_invalid", f"a box is either {TICKED_STATE} or {EMPTY_STATE}, not {value!r}")
+        entry = {"state": value}
+    elif kind == "student":
+        digits = str(value).strip()
+        if not digits.isdigit():
+            raise ScanError("decision_student_invalid", f"a student number has digits only: {value!r}")
+        entry = {"value": digits}
+    else:
+        try:
+            points = float(str(value).replace(",", "."))
+        except ValueError:
+            raise ScanError("decision_points_invalid", f"points are a number: {value!r}") from None
+        if points < 0 or points * 2 != int(points * 2):
+            raise ScanError("decision_points_invalid", f"points are whole or half and not negative: {value!r}")
+        entry = {"value": points}
+    known = {c["key"] for c in summary(exam)["cases"]}
+    if key not in known:
+        raise ScanError("decision_unknown", f"there is no doubtful case {key}", key=key)
+    folder = folder_of(exam)
+    made = decisions(exam)
+    if entry is None:
+        made.pop(key, None)
+    else:
+        made[key] = {**entry, "by": by, "at": _now()}
+    _save(folder / DECISIONS, made)
+    with open(folder / LOG, "a", encoding="utf-8") as log:
+        log.write(json.dumps({"key": key, "decision": entry, "by": by, "at": _now()}, ensure_ascii=False) + "\n")
+    return summary(exam)

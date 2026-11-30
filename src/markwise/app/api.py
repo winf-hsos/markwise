@@ -11,7 +11,7 @@ import os
 import sys
 from pathlib import Path
 
-from .. import __version__, assist, booklet, catalog, editing, lifecycle, participants, settings as user_settings
+from .. import __version__, assist, booklet, catalog, editing, lifecycle, participants, scans, settings as user_settings
 from ..draw import blueprint_counts, draw, redraw
 from ..exam import ANSWER_MODES, SHUFFLE_MODES, BlueprintRow, Exam, ExamQuestion, ExamSection, exams_of
 from ..freeze import FreezeError, freeze, unfreeze
@@ -112,6 +112,7 @@ def _prepare_pool(spec: dict) -> tuple[Path, dict]:
 class Api:
     def __init__(self, window=None):
         self._window = window  # the pywebview window, for file dialogs; None when served over HTTP
+        self._scan_progress = None  # while scans are read: which file and page
 
     # --- basics ----------------------------------------------------------------------
 
@@ -152,12 +153,12 @@ class Api:
 
     @_answer
     def pick_file(self, start: str = "", kind: str = "pool") -> str | None:
-        """Windows file dialog for a pool.toml or an image; None if cancelled. Only in the app window."""
+        """Windows file dialog for a pool.toml, an image, a table or a PDF; None if cancelled. Only in the app window."""
         if self._window is None:
             raise Refusal("no_dialogs", "file dialogs only work in the app window")
         import webview
         types = {"pool": ("Markwise (pool.toml)",), "image": ("Images (*.png;*.svg;*.jpg;*.jpeg)",),
-                 "table": ("Tables (*.csv;*.xlsx;*.txt)",)}.get(kind, ())
+                 "table": ("Tables (*.csv;*.xlsx;*.txt)",), "pdf": ("PDF (*.pdf)",)}.get(kind, ())
         result = self._window.create_file_dialog(webview.FileDialog.OPEN, directory=start or "",
                                                  file_types=(*types, "All files (*.*)"))
         return _norm(result[0]) if result else None
@@ -772,3 +773,66 @@ class Api:
         if sys.platform == "win32":
             os.startfile(files[name])  # noqa: S606 (a file Markwise wrote into the exam's print folder)
 
+    # --- scans and doubtful cases ------------------------------------------------------
+
+    @staticmethod
+    def _scans(step, *args, **kwargs) -> dict:
+        try:
+            return step(*args, **kwargs)
+        except scans.ScanError as exc:
+            raise Refusal(exc.code, str(exc), **exc.params) from None
+
+    @_answer
+    def read_scans(self, exam_path: str, files: list) -> dict:
+        """Read scanned PDFs into the exam, one after the other; `scan_progress` says how far it got meanwhile."""
+        exam = Exam.open(exam_path)
+        result = None
+        try:
+            for n, file in enumerate(files, 1):
+                name = Path(file).name
+
+                def progress(page, total, name=name, n=n):
+                    self._scan_progress = {"file": name, "file_number": n, "files": len(files), "page": page,
+                                           "pages": total}
+
+                result = self._scans(scans.read_scan, exam, Path(file), progress)
+        finally:
+            self._scan_progress = None
+        return result if result is not None else self._scans(scans.summary, exam)
+
+    @_answer
+    def scan_progress(self) -> dict | None:
+        return getattr(self, "_scan_progress", None)
+
+    @_answer
+    def scan_summary(self, exam_path: str) -> dict:
+        """The booklets as read so far, the doubtful cases and the problems."""
+        return self._scans(scans.summary, Exam.open(exam_path))
+
+    @_answer
+    def forget_scan(self, exam_path: str, file: str) -> dict:
+        return self._scans(scans.remove_scan, Exam.open(exam_path), file)
+
+    @_answer
+    def decide_case(self, exam_path: str, key: str, value=None) -> dict:
+        """A person's decision on a doubtful case, noted with the name Markwise uses for changes; None takes it back."""
+        from ..question import default_author
+        return self._scans(scans.decide, Exam.open(exam_path), key, value, by=default_author())
+
+    @_answer
+    def scan_crop(self, exam_path: str, crop: str) -> str:
+        """The image crop of a doubtful case as a data URL; only files in the exam's crop folder."""
+        import base64
+        folder = (scans.folder_of(Exam.open(exam_path)) / scans.CROPS).resolve()
+        path = (folder.parent / crop).resolve()
+        if path.parent != folder or path.suffix != ".png" or not path.is_file():
+            raise Refusal("file_missing", f"{crop} is not an image crop of this exam", path=crop)
+        return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+    @_answer
+    def open_scans_folder(self, exam_path: str) -> None:
+        folder = scans.folder_of(Exam.open(exam_path))
+        if not folder.is_dir():
+            raise Refusal("file_missing", "no scan has been read yet", path=folder)
+        if sys.platform == "win32":
+            os.startfile(folder)  # noqa: S606 (the exam's own scan folder)

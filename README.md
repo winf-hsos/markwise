@@ -284,6 +284,18 @@ Cover and answer key give the date as it is written in the exam's language, 21.0
 
 Every page that is scanned carries four corner marks and a QR code with the exam, the version, the page and the number of the copy; the first page of each anonymous copy has the tick grid for the student number and a field for the name, that of a personalised copy the name and student number. All copies have the same even number of pages, so that double-sided printing starts each copy on a new sheet. A choice question is never split across two pages. Each print replaces the last one in the folder; a PDF still open in another program stops it with a message. Once printed, the dialog lists the PDFs of the last print to open.
 
+### Reading the scans
+
+After the exam, scan the completed booklets (or answer sheets) at the copier as PDF, best at 300 dpi in greyscale, and open **Scans** at the top of the exam; it is available once the exam has been printed. **Read a scan** copies the PDF into the folder `Scans` of the exam and reads every page: the QR code says which page of which booklet it is, and the boxes of exactly that page, as `layout.json` of the last print lists them, are measured. The order of the pages does not matter, and further batches can be read one after the other; a file that has been read already is refused, and the button next to a file forgets its pages again, for a PDF read by mistake.
+
+Markwise then puts every booklet together by the options of the exam, whatever letters a shuffled booklet printed, takes name and student number of a personalised booklet from the participant list, and reads the student number of a spare booklet from its tick grid. Only what is not clear becomes a **doubtful case**, shown one at a time with an image crop of the question or the grid:
+
+- a box that is filled in completely (perhaps a correction), marked heavily without a clear cross, only partly marked, or very faint (perhaps erased): decide **ticked** (key X) or **empty** (key L);
+- a student number with a place that is ticked twice or not at all: the number comes with its question mark selected, so typing the digit and Enter decides it;
+- a point strip of a free-text answer with no box or several boxes ticked: type the points (halves allowed) and Enter.
+
+The arrow keys move between cases, Backspace takes a decision back, and **Show decided** lists the decided cases again. Decisions go into `Scans/decisions.json` with the name of whoever decided, and every decision is also appended to `Scans/decisions.log`; reading further scans leaves them alone. Problems no decision can solve are listed on the right as notes: a page without a readable QR code (skewed, blank, or from somewhere else), a page of another exam or of a booklet that is not in the last print, a page scanned twice (the first one counts), and a booklet with pages missing. The table below shows each booklet read with its person and what is still open, followed by the booklets that were printed but not scanned. Scans, crops and decisions are personal data and stay in the exam folder.
+
 ## The four things Markwise works with
 
 | What | Where it lives | Contains |
@@ -535,6 +547,9 @@ Every command accepts `--json` and then answers in JSON instead of text, for scr
 | `markwise exam participants <exam> [<export>] [--number <column>] [--last-name] [--first-name] [--name]` / `--remove` | read the participant list from a CSV or Excel export, or show how many are listed |
 | `markwise exam freeze <exam> [--by <name>]` / `--undo` | copy the questions into the exam folder and fix the exam, or unfreeze it |
 | `markwise exam print <exam> [--booklets N]` | typeset the booklets (one per participant plus the spares, or N anonymous ones), the answer key and `layout.json` into the exam's print folder |
+| `markwise exam scan <exam> [<scan.pdf>…]` / `--forget <file>` | read scanned PDFs into the exam, or forget the pages of one; without files, show booklets, open cases and problems |
+| `markwise exam cases <exam> [--all]` | list the open doubtful cases (with `--all` the decided ones too) with the paths of their image crops |
+| `markwise exam decide <exam> <case> <value> [--by <name>]` / `--undo` | decide a case: `ticked` or `empty` for a box, the digits of a student number, the points of a free-text answer |
 | `markwise app` | open the app window |
 | `markwise shortcut [--folder <folder>]` | create the Start menu entry (or put it into another folder) |
 | `markwise serve [--port 8765]` | serve the core on 127.0.0.1 for developing the interface in a browser |
@@ -569,7 +584,7 @@ Print the filled sheets without scaling and scan them as above; this tests print
 
 | What | Planned for |
 |---|---|
-| Reading scans, deciding doubtful cases, grading multiple-choice exams | early December 2026 |
+| Grading multiple-choice exams by § 5 (3) of the general examination regulations, the list of results | early December 2026 |
 | Item analysis, exports for the examinations office, inspection copies | 15 Jan 2027 |
 | Marking free-text answers on screen; more help from a language model (drafting expected answers, other providers and local models) | after the first exams in early 2027 |
 
