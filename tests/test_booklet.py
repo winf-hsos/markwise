@@ -163,6 +163,21 @@ def test_sections_head_their_questions_in_the_booklet_and_the_key(exam):
     assert "Part B 2 points" in text  # the cover lists the parts with their points
 
 
+def test_the_date_is_printed_as_people_write_it_in_the_exams_language(exam):
+    assert booklet.format_date("2027-01-21", "de") == "21.01.2027"
+    assert booklet.format_date("2027-01-21", "en") == "January 21, 2027"
+    assert booklet.format_date("", "de") == ""
+    for lang, wanted in (("en", "January 21, 2027"), ("de", "21.01.2027")):
+        exam.language = lang
+        exam.save()
+        printed = booklet.print_exam(exam)
+        texts = {path.name: " ".join(" ".join(p.get_text() for p in pymupdf.open(path)).split())
+                 for path in printed.files if path.suffix == ".pdf"}
+        assert len(texts) == 2  # the booklet with its boxes and the answer key, both with the date
+        for name, text in texts.items():
+            assert wanted in text and "2027-01-21" not in text, name
+
+
 @pytest.fixture
 def shuffled(tmp_path):
     from markwise import participants

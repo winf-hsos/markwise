@@ -21,6 +21,7 @@ import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path
 
 import typst
@@ -131,6 +132,22 @@ class Item:
     expected: str = ""
     marking_notes: str = ""
     keep_order: bool = False  # the options are never shuffled
+
+
+MONTHS_EN = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+             "November", "December")
+
+
+def format_date(value: str, lang: str) -> str:
+    """The exam date as people write it in the exam's language: 21.01.2027 in German, January 21, 2027 in English.
+    The ISO form stays in exam.toml and the QR codes; anything that is not a valid date is printed as it is."""
+    try:
+        day = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return value or ""
+    if lang == "en":
+        return f"{MONTHS_EN[day.month - 1]} {day.day}, {day.year}"
+    return f"{day.day:02d}.{day.month:02d}.{day.year}"
 
 
 def _pick(value, lang: str) -> str:
@@ -367,7 +384,7 @@ def _how_to_tick(words: dict) -> str:
 
 def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note: str) -> str:
     total = sum(i.points for i in items)
-    facts = [(words["date"], exam.date)]
+    facts = [(words["date"], format_date(exam.date, exam.language))]
     if exam.duration:
         facts.append((words["time"], f"{exam.duration} {words['minutes']}"))
     facts.append((words["total"], f"{total:g}"))
@@ -744,7 +761,7 @@ def printed_files(exam: Exam) -> list[dict]:
 def _answer_key(exam: Exam, items: list[Item], words: dict, module: Module, lang: str,
                 plans: list[BookletPlan] | None = None, variants: dict[int, Variant] | None = None) -> str:
     parts = [f"#set page(width: 210mm, height: 297mm, margin: {PLAIN_MARGINS})\n", _preamble(lang),
-             f"#text(size: 9pt, fill: luma(35%), {_s(module.name + ' · ' + exam.date)})\n\n",
+             f"#text(size: 9pt, fill: luma(35%), {_s(module.name + ' · ' + format_date(exam.date, lang))})\n\n",
              f"#text(size: 16pt, weight: \"bold\", {_s(words['key'] + ': ' + exam.title)})\n\n"]
     starts = _sections_at(exam)
     for index, item in enumerate(items):
