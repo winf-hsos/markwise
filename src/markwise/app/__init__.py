@@ -26,6 +26,15 @@ def drop_page_cache(storage: Path) -> None:
         shutil.rmtree(profile / name, ignore_errors=True)
 
 
+def _mark_for_taskbar() -> None:
+    """Pinned from the taskbar, the window should come back as Markwise, with its icon, and not as Python."""
+    from .taskbar import mark_window
+    try:
+        mark_window(APP_ID, ICON)
+    except Exception:  # never worth a window that does not open
+        pass
+
+
 def run(dev: bool = False, debug: bool = False) -> None:
     import webview  # imported here so that the command line works without a window toolkit
 
@@ -42,6 +51,8 @@ def run(dev: bool = False, debug: bool = False) -> None:
         "Markwise", DEV_URL if dev else str(index), js_api=api,
         width=1320, height=860, min_size=(960, 640), background_color="#FFFFFF",
     )
+    if sys.platform == "win32":
+        api._window.events.shown += _mark_for_taskbar
     storage = user_settings.app_dir() / "webview"
     storage.mkdir(parents=True, exist_ok=True)
     drop_page_cache(storage)

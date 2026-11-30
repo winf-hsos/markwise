@@ -68,13 +68,7 @@ In PowerShell the activation script is `.venv\Scripts\Activate.ps1`; if the exec
 markwise app
 ```
 
-opens Markwise in its own window (it uses the WebView2 runtime that is part of Windows 11). To get an entry in the Start menu, which you can also pin to the taskbar, run once:
-
-```
-markwise shortcut
-```
-
-The entry opens the window without a console.
+opens Markwise in its own window (it uses the WebView2 runtime that is part of Windows 11). To keep it at hand, right-click the Markwise button in the taskbar while the window is open and choose **Pin to taskbar**: the window tells Windows how to start it again, so the pinned entry is called Markwise, has its icon and opens the window without a console, also when Markwise runs from Python. `markwise shortcut` creates an entry in the Start menu instead; on computers with strict endpoint protection, which may take a script that writes a shortcut for an attack, pinning is the safer way.
 
 ### Help and tour
 
