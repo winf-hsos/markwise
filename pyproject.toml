@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]  # SPDX license expression (PEP 639)
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Paper exams with multiple-choice and free-text questions: question pools, exam building, printing, scan reading and grading."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 authors = [{ name = "Nicolas Meseth" }]
 dependencies = [
     "ruamel.yaml>=0.18",

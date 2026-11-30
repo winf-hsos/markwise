@@ -23,6 +23,7 @@ Markwise runs natively on Windows, needs neither Linux nor LaTeX, and is meant t
 - [Not there yet](#not-there-yet)
 - [Privacy](#privacy)
 - [Development](#development)
+- [License](#license)
 
 ## Installation
 
@@ -602,3 +603,13 @@ The logo, a white tick on a rounded square in the blue of Hochschule Osnabrück 
 The concept is in [docs/concept.md](docs/concept.md), the question format in [docs/question-format.md](docs/question-format.md). A clickable prototype of the interface (look and feel only, sample data, no logic) is in [prototype/](prototype/): open `prototype/index.html` in a browser.
 
 Developed at Hochschule Osnabrück by Prof. Dr. Nicolas Meseth.
+
+## License
+
+Copyright © 2026 Nicolas Meseth
+
+Markwise is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License, version 3](LICENSE), as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose; see the license for details.
+
+Whoever passes Markwise on, changed or unchanged, as a file or as a service over a network, has to offer its complete source code under the same license. This repository is that source code for every published version.
+
+Markwise uses libraries with their own licenses, among them PyMuPDF (AGPL-3.0), Typst, KaTeX, mitex, highlight.js and Source Serif 4; the licenses of the fonts and scripts in the interface are in `src/markwise/app/static/licenses/`. From version 0.1.1 on, the app built with PyInstaller carries this license and the metadata with the license of each Python library in its folder `_internal`; for version 0.1.0, the license is attached to the release.
