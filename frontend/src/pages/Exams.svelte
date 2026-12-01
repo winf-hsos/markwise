@@ -807,7 +807,7 @@
     [...new Map(questions.filter((q) => anyOf(filter.pool, (v) => q.pool === v)).map((q) => [q.concept, q.concept_name])).entries()]
       .sort((a, b) => a[1].localeCompare(b[1])),
   );
-  const TYPE_ICONS = { single: "single", multiple: "multiple", free_text: "freetext" };
+  const TYPE_ICONS = { single: "single", multiple: "multiple", free_text: "freetext", labels: "labels" };
 </script>
 
 <div class="page page-wide">
@@ -990,7 +990,7 @@
               <MultiSelect bind:selected={filter.level} label={t("q.meta.level")} allLabel={t("q.all.levels")}
                 options={["remember", "understand", "apply"].map((v) => ({ value: v, label: t(`level.${v}`) }))} />
               <MultiSelect bind:selected={filter.type} label={t("stats.type")} allLabel={t("q.all.types")}
-                options={["single", "multiple", "free_text"].map((v) => ({ value: v, label: t(`type.${v}`) }))} />
+                options={["single", "multiple", "free_text", "labels"].map((v) => ({ value: v, label: t(`type.${v}`) }))} />
               <MultiSelect bind:selected={filter.use} label={t("q.meta.use")} allLabel={t("q.all.use")}
                 options={[{ value: "practice", label: t("use.practice") }, { value: "exam", label: t("use.exam") }]} />
             </div>

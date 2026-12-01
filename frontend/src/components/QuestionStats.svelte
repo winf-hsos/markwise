@@ -12,12 +12,12 @@
   const withoutTime = $derived(active.filter((r) => r.time_seconds == null).length);
   const variants = $derived(rows.filter((r) => r.variant_of).length);
   const withoutVariant = $derived(
-    active.filter((r) => r.public && !r.exam && r.type !== "free_text" && !r.variant_of && !r.variants.length).length,
+    active.filter((r) => r.public && !r.exam && r.type !== "free_text" && r.type !== "labels" && !r.variant_of && !r.variants.length).length,
   );
 
   const count = (test) => rows.filter(test).length;
   const groups = $derived([
-    { title: t("stats.type"), key: "type", items: ["single", "multiple", "free_text"].map((v) => ({ value: v, label: t(`type.${v}`), n: count((r) => r.type === v) })) },
+    { title: t("stats.type"), key: "type", items: ["single", "multiple", "free_text", "labels"].map((v) => ({ value: v, label: t(`type.${v}`), n: count((r) => r.type === v) })) },
     { title: t("stats.level"), key: "level", items: ["remember", "understand", "apply"].map((v) => ({ value: v, label: t(`level.${v}`), n: count((r) => r.level === v) })) },
     { title: t("stats.status"), key: "status", items: ["draft", "released", "piloted", "retired"].map((v) => ({ value: v, label: t(`status.${v}`), n: count((r) => r.status === v) })) },
     { title: t("stats.use"), key: "use", items: [

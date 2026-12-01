@@ -43,6 +43,7 @@ CROPS = "crops"
 VERSION = 1
 
 TICKED_STATE, EMPTY_STATE = "ticked", "empty"
+LABEL_CREDIT = {"r": 1.0, "h": 0.5, "w": 0.0}  # the examiner's box ticked for a marker: right, half, wrong
 
 
 class ScanError(Exception):
@@ -181,6 +182,19 @@ def _page_record(result: PageResult, source: str, booklet_info: dict | None, cro
         pad = (8, 8, 90, 4) if kind == "answer" else (40, 6, 6, 6)
         _crop(result.image, _box_bounds(specs), marks, crops / name, pad=pad)
         record["crops"][f"{kind}:{number}"] = f"{CROPS}/{name}"
+    # Labelling questions: one crop per marker whose row is not exactly one clear tick, with the written term.
+    rows: dict[tuple[int, str], list] = {}
+    for spec in layout_boxes:
+        if spec.kind == "label":
+            rows.setdefault((spec.question, str(spec.option).split(":")[0]), []).append(spec)
+    for (number, lid), specs in rows.items():
+        readings_ = [found[s.id] for s in specs if s.id in found]
+        if sum(b.state == TICKED for b in readings_) == 1 and not any(b.state == DOUBTFUL for b in readings_):
+            continue
+        name = f"{stem}-l{number}-{lid}.png"
+        marks = [(b.x, b.y, s.size) for s, b in zip(specs, readings_)]
+        _crop(result.image, _box_bounds(specs), marks, crops / name, pad=(178, 4.5, 4, 3))  # with the line to the left
+        record["crops"][f"label:{number}:{lid}"] = f"{CROPS}/{name}"
     student = [s for s in layout_boxes if s.kind == "student"]
     if student and not booklet_info.get("personal") and (result.student_number is None or "?" in result.student_number):
         name = f"{stem}-student.png"
@@ -256,13 +270,13 @@ def remove_scan(exam: Exam, file: str) -> dict:
 class Case:
     """Something only a person can decide: an uncertain box, a student number, a point strip."""
 
-    key: str  # "<booklet>/<box id>", "<booklet>/student" or "<booklet>/points:<n>"
-    kind: str  # "box", "student", "points"
+    key: str  # "<booklet>/<box id>", "<booklet>/student", "<booklet>/points:<n>" or "<booklet>/label:<n>:<marker>"
+    kind: str  # "box", "student", "points", "label"
     booklet: str
     page: int
     question: int | None = None  # the number printed in this booklet
     exam_question: int | None = None  # 1-based place in the exam as it was put together
-    option: str | None = None  # the printed letter
+    option: str | None = None  # the printed letter; for a label, the marker
     reason: str | None = None
     reading: str | None = None  # what the scan read: "doubtful" or the unclear student number
     crop: str | None = None
@@ -279,6 +293,7 @@ class Booklet:
     name: str = ""
     answers: dict[int, list[str]] = field(default_factory=dict)  # exam question (1-based) -> chosen option ids
     points: dict[int, float | None] = field(default_factory=dict)  # free text: exam question -> points ticked
+    labels: dict[int, dict[str, float | None]] = field(default_factory=dict)  # exam question -> marker -> 1, 0.5, 0
     open: int = 0  # cases still to decide
     missing_pages: list[int] = field(default_factory=list)
 
@@ -370,6 +385,7 @@ def summary(exam: Exam) -> dict:
         if info["personal"] and person:
             b.student_number, b.name = person.student_number, person.name or person.last_name
         strips: dict[int, dict] = {}
+        marked: dict[tuple[int, str], dict] = {}  # labelling questions: (printed number, marker) -> boxes
         for rec in recs:
             for box_id, box in rec["boxes"].items():
                 if box["kind"] == "answer":
@@ -391,6 +407,9 @@ def summary(exam: Exam) -> dict:
                         chosen.append(option)
                 elif box["kind"] == "points":
                     strips.setdefault(box["question"], {"rec": rec, "boxes": {}})["boxes"][box["option"]] = box["state"]
+                elif box["kind"] == "label":
+                    lid, mark = str(box["option"]).split(":")
+                    marked.setdefault((box["question"], lid), {"rec": rec, "boxes": {}})["boxes"][mark] = box["state"]
             if rec.get("student_number") is not None and not info["personal"]:
                 student_page[bk] = rec
                 b.student_number = rec["student_number"]
@@ -420,6 +439,20 @@ def summary(exam: Exam) -> dict:
                                     reading=",".join(sorted(ticked)) or "", crop=strip["rec"]["crops"].get(f"points:{number}"),
                                     decided=made))
             b.points[target] = float(made["value"]) if made else None
+        for (number, lid), row in marked.items():
+            target = place.get(number)
+            if target is None:
+                continue
+            ticked = [m for m, s in row["boxes"].items() if s == TICKED]
+            if len(ticked) == 1 and all(s != DOUBTFUL for s in row["boxes"].values()):
+                b.labels.setdefault(target, {})[lid] = LABEL_CREDIT[ticked[0]]
+                continue
+            key = f"{bk}/label:{number}:{lid}"
+            made = decided.get(key)
+            cases.append(_case_from(key, "label", row["rec"], question=number, exam_question=target, option=lid,
+                                    reading=",".join(m for m in ("r", "h", "w") if m in ticked),
+                                    crop=row["rec"]["crops"].get(f"label:{number}:{lid}"), decided=made))
+            b.labels.setdefault(target, {})[lid] = float(made["value"]) if made else None
         result.append(b)
 
     if listed:
@@ -445,14 +478,24 @@ def summary(exam: Exam) -> dict:
 
 def decide(exam: Exam, key: str, value, by: str = "") -> dict:
     """Record a person's decision on a case: "ticked" or "empty" for a box, the digits for a student number, the
-    points for a point strip; None takes a decision back. Every decision is also appended to the log."""
-    kind = "student" if key.endswith("/student") else "points" if "/points:" in key else "box"
+    points for a point strip, 1, 0.5 or 0 for a marker of a labelling question; None takes a decision back. Every
+    decision is also appended to the log."""
+    kind = ("student" if key.endswith("/student") else "points" if "/points:" in key
+            else "label" if "/label:" in key else "box")
     if value is None:
         entry = None
     elif kind == "box":
         if value not in (TICKED_STATE, EMPTY_STATE):
             raise ScanError("decision_invalid", f"a box is either {TICKED_STATE} or {EMPTY_STATE}, not {value!r}")
         entry = {"state": value}
+    elif kind == "label":
+        try:
+            credit = float(str(value).replace(",", "."))
+        except ValueError:
+            credit = -1.0
+        if credit not in LABEL_CREDIT.values():
+            raise ScanError("decision_label_invalid", f"a marker is right (1), half right (0.5) or wrong (0): {value!r}")
+        entry = {"value": credit}
     elif kind == "student":
         digits = str(value).strip()
         if not digits.isdigit():

@@ -1,6 +1,6 @@
 # Markwise
 
-A desktop app for paper exams: keep a bank of questions, build exams from it, read the scanned answer sheets and turn them into grades. Multiple-choice answers are read automatically; free-text answers are marked by hand on paper, with the points ticked in a box strip that the scan reads as well.
+A desktop app for paper exams: keep a bank of questions, build exams from it, read the scanned answer sheets and turn them into grades. Multiple-choice answers are read automatically; free-text answers are marked by hand on paper, with the points ticked in a box strip that the scan reads as well, and so is each term written next to a marker of a labelling question, ticked right, half right or wrong.
 
 Markwise runs natively on Windows, needs neither Linux nor LaTeX, and is meant to be used by examiners without any technical background. Agents (for example an AI assistant that drafts questions) work with the same data through a command-line interface, and later through a local HTTP interface.
 
@@ -142,8 +142,8 @@ Choosing another **concept** puts the question there: its file moves to the conc
 
 **Details** in the heading shows everything else below the question, again changed in place and saved at once, and Markwise remembers on this computer whether the details are open:
 
-- the rationale below each answer, and the marking notes of a free-text question;
-- for a question meant only for exams the practice question it is a **variant of**, and for a free-text question the lines for the answer and whether half points are allowed;
+- the rationale below each answer, and the marking notes of a free-text or labelling question;
+- for a question meant only for exams the practice question it is a **variant of**, for a free-text question the lines for the answer and whether half points are allowed, and for a labelling question whether a term may count as half right;
 - **Add a figure or code**, and a card for each figure or code block the question carries, with **Change** and **Remove**: in dialogs of their own (see [Figures, code and the check with AI](#figures-code-and-the-check-with-ai));
 - where the material is taught and the misconception the question targets, saved when the field is left;
 - with the language model switched on, **Check with AI** and, for a free-text variant, **Propose other numbers**: the proposals appear right there, and **Apply** or **Apply all** saves them at once;
@@ -285,9 +285,9 @@ Questions are shuffled only within their section, so that Part A stays before Pa
 
 **Print** at the top of an exam typesets its booklets as PDF into the folder `Druck` of the exam (`Print` for an exam in English). With a participant list, every participant gets a booklet with name and student number printed on its first page, and the dialog asks how many spare booklets without a name to add for latecomers; without a list it asks how many anonymous booklets to make (as many as participants, plus a few spare). With a list, **Anonymous** in the dialog makes booklets without names all the same, as many as are registered plus the spares by default; the exam remembers the choice, and the names come from the list by the student number when the scans are read. The grid for the student number has seven columns: the cover asks to start at the far left and to leave the columns on the right empty for a shorter number. An exam that is not frozen yet can be printed for a trial, and the dialog says so.
 
-- With an **answer sheet**: `Klausurheft.pdf`, the question booklet, which is not scanned and is the same for everyone; `Antwortbogen.pdf`, one numbered answer sheet per copy with the tick boxes of all multiple-choice questions and, on its own page, an answer area with lines and a grey point strip "for examiners only" for each free-text question.
-- With the boxes **below the questions**: `Klausurheft mit Antworten.pdf`, one numbered booklet per copy, in which each multiple-choice question has its tick boxes right below it and each free-text question its lines and point strip.
-- `Lösungsschlüssel.pdf`, the answer key: every question with its correct options, and the expected answer and marking notes of the free-text questions. For a shuffled exam it adds the correct letters per group or per booklet.
+- With an **answer sheet**: `Klausurheft.pdf`, the question booklet, which is not scanned and is the same for everyone; `Antwortbogen.pdf`, one numbered answer sheet per copy with the tick boxes of all multiple-choice questions and, on its own page, an answer area with lines and a grey point strip "for examiners only" for each free-text question, and with a line and grey boxes per marker for each labelling question.
+- With the boxes **below the questions**: `Klausurheft mit Antworten.pdf`, one numbered booklet per copy, in which each multiple-choice question has its tick boxes right below it and each free-text question its lines and point strip; a labelling question has a line per marker with grey boxes ✓, ✗ (and ½ where half right is allowed) beside it, "for examiners only".
+- `Lösungsschlüssel.pdf`, the answer key: every question with its correct options, the expected answer and marking notes of the free-text questions, and the term for each marker of a labelling question with the other terms that count as well. For a shuffled exam it adds the correct letters per group or per booklet.
 - `layout.json`: where every box landed on every page of every version, and which option each printed letter stands for, for reading the scans later. It holds booklet numbers but no names.
 
 Cover and answer key give the date as it is written in the exam's language, 21.01.2027 in a German exam and January 21, 2027 in an English one; the ISO form 2027-01-21 stays in `exam.toml`, the folder name and the QR codes. The cover of the booklet, and the answer sheet if there is one, say how to answer, with a small ticked box and a small blackened box as examples: tick a box to choose an answer, blacken it completely to take the answer back. They also ask for a dark ballpoint pen or fineliner in blue or black, and no pencil, felt-tip or erasable pen: a felt tip fills a box so far that it may need a look, pencil and erasable ink scan pale.
@@ -303,7 +303,8 @@ Markwise then puts every booklet together by the options of the exam, whatever l
 - a box that is filled in completely (perhaps a correction), marked heavily without a clear cross, only partly marked, or very faint (perhaps erased): decide **ticked** (key X) or **empty** (key L);
 - a student number with a place that is ticked twice or not at all, or shorter than five digits: the number comes with its question mark selected, so typing the digit and Enter decides it;
 - with a participant list, a student number that is not on it or that another booklet carries as well: compare it with the crop, then confirm it with Enter or correct it;
-- a point strip of a free-text answer with no box or several boxes ticked: type the points (halves allowed) and Enter.
+- a point strip of a free-text answer with no box or several boxes ticked: type the points (halves allowed) and Enter;
+- a marker of a labelling question with no box or several boxes ticked: the crop shows the written term, decide **right** (key R), **half right** (key H) or **wrong** (key F).
 
 The arrow keys move between cases, Backspace takes a decision back, and **Show decided** lists the decided cases again. Decisions go into `Scans/decisions.json` with the name of whoever decided, and every decision is also appended to `Scans/decisions.log`; reading further scans leaves them alone. Problems no decision can solve are listed on the right as notes: a page without a readable QR code (skewed, blank, or from somewhere else), a page of another exam or of a booklet that is not in the last print, a page scanned twice (the first one counts), and a booklet with pages missing. The table below shows each booklet read with its person and what is still open, followed by the booklets that were printed but not scanned. Scans, crops and decisions are personal data and stay in the exam folder.
 
@@ -313,11 +314,12 @@ The arrow keys move between cases, Backspace takes a decision back, and **Show d
 
 - A single-choice question scores its points when exactly the correct option is ticked. A question with several correct options scores as the exam's **Multiple choice** setting says: **all or nothing** (the default) gives the points only when the ticks match the correct options exactly; **partial points** gives a share per correct tick and takes a share back per wrong tick, never below zero for the question and never across questions (letter c). The setting is fixed by freezing.
 - A free-text answer scores the points ticked in its strip, or decided as a doubtful case.
+- A labelling question shares its points equally among its markers: each scores its share when ticked right, half of it when ticked half right, nothing when ticked wrong, or as decided as a doubtful case.
 - The **pass mark** is 60 % of the maximum or 80 % of the mean, whichever is lower (letter e). Above it, the grade follows from the share of the points between pass mark and maximum: 85 % or more gives 1.0, then 75 % 1.3, 67 % 1.7, 59 % 2.0, 50 % 2.3, 42 % 2.7, 34 % 3.0, 25 % 3.3, 12 % 3.7 and below that 4.0; below the pass mark 5.0 (letter f).
 
 While doubtful cases are open, pages are missing, booklets have no student number or free-text answers have no points, the result says **provisional** and lists what is still open; printed booklets that have not been read do not count.
 
-The **item analysis** lists every question with its facility (the mean share of its points) and its discrimination (the correlation of the question with the rest of the exam), and marks questions that nearly nobody or nearly everybody solved, that do not discriminate or that discriminate the wrong way. Before the results are settled, both examiners check them (letter d); a question they find faulty is **struck** with the box in the last column. It then counts for nobody, so maximum, pass mark and grades are worked out again, and whoever would end up with a worse grade keeps the grade without the strike. Strikes are kept in `Scans/grading.json` with the name of whoever struck, logged in `Scans/decisions.log`, and can be taken back.
+The **item analysis** lists every question with its facility (the mean share of its points) and its discrimination (the correlation of the question with the rest of the exam), for a labelling question also the facility of each marker, so that you see which term was hard, and marks questions that nearly nobody or nearly everybody solved, that do not discriminate or that discriminate the wrong way. Before the results are settled, both examiners check them (letter d); a question they find faulty is **struck** with the box in the last column. It then counts for nobody, so maximum, pass mark and grades are worked out again, and whoever would end up with a worse grade keeps the grade without the strike. Strikes are kept in `Scans/grading.json` with the name of whoever struck, logged in `Scans/decisions.log`, and can be taken back.
 
 **Results (Excel)** writes `Ergebnisse.xlsx` (`Results.xlsx` in English) into the exam folder, with the grades per booklet, the item analysis and an overview of the figures, and opens it. The workbook holds names and grades and stays in the exam folder. The rules of other examination regulations, or a grade scheme of one's own for exams outside § 5 (3), are not there yet.
 
@@ -356,7 +358,7 @@ markwise pool init "D:\Teaching\Statistics\pool" --name "Statistics"
 
 To use only one language, pass `--languages de` (or `en`). Every question then needs its texts in exactly those languages; `markwise pool languages` changes them later.
 
-**2. Create a question.** Give the concept it belongs to and the type: `single` (one correct option), `multiple` (one or more correct options) or `free_text`.
+**2. Create a question.** Give the concept it belongs to and the type: `single` (one correct option), `multiple` (one or more correct options), `free_text` or `labels` (a figure whose markers students label with the right terms).
 
 ```
 markwise question new "D:\Teaching\Statistics\pool" --concept regression --type single
@@ -388,7 +390,7 @@ A complete single-choice question:
 ```yaml
 id: r-001
 concept: regression
-type: single              # single | multiple | free_text
+type: single              # single | multiple | free_text | labels
 level: understand         # remember | understand | apply
 status: draft             # draft | released | piloted | retired
 public: true              # true: practice question; false: reserved for exams
@@ -417,6 +419,7 @@ Things worth knowing:
 - **Exam variants** are questions with `public: false` and `variant_of: <id of the practice question>`: the same learning goal at the same level, but a different surface. Their file holds only their own texts and any setting they set themselves; type, level, time, coverage, misconception, lines and half points otherwise come from the parent. Students who understood the practice question can solve the variant; students who only memorised it cannot.
 - **Optional fields:** `image` (a file name from the pool's `images` folder), `code` (a code block below the question text), `coverage` (where the material is taught), `misconception`, `session`, `released_by`. Files written before 27 October 2026 may still say `status: reviewed` and `reviewed_by`; Markwise reads them as `released` and writes the new names the next time it saves the question.
 - **Free-text questions** have no options but `points`, `half_points`, `lines` (size of the answer area), `expected` and `marking_notes`.
+- **Labelling questions** have no options but a figure, `half_points`, `marking_notes` and `labels`, see [Labelling questions](#labelling-questions).
 - **Fields Markwise does not know are kept.** You may add your own fields and comments; Markwise preserves them, and when it saves a file, the parts it did not change stay exactly as they were.
 - **Working together:** if a colleague changed the same file in a shared folder after Markwise loaded it, Markwise refuses to save over it instead of silently overwriting their work.
 
@@ -441,6 +444,32 @@ markwise question set "D:\Teaching\Statistics\pool" r-001 options.b.correct true
 ```
 
 The command prints the check's findings for the question afterwards and ends with exit code 1 if there are errors.
+
+### Labelling questions
+
+A labelling question shows a figure, say from a textbook, whose labels are replaced by markers such as a), b), c) or
+1), 2), 3); students write the right term next to each marker instead of ticking. You prepare the figure with its
+markers yourself and add it like any other figure; Markwise prints below it one line per marker, in the order of the
+file, with grey boxes for the examiner beside it. The question lists for each marker the expected term and, if you
+like, other terms that count as well:
+
+```yaml
+type: labels
+public: false
+half_points: true        # the examiner may tick ½ for a term that is nearly right
+image: heart.png
+labels:
+  - {id: a, answer: {de: Vorhof, en: atrium}, accept: {de: Atrium, en: ''}}
+  - {id: b, answer: {de: Kammer, en: ventricle}, accept: {de: Ventrikel, en: ''}}
+  - {id: c, answer: {de: Aorta, en: aorta}, accept: {de: '', en: ''}}
+marking_notes: {de: Rechtschreibung zählt nicht., en: Spelling does not count.}
+```
+
+A marker `id` is one to three letters or digits, printed as `a)`; a question has 1 to 12 of them. In the editor the
+plus below the markers adds the next letter (or the next number when the figure is numbered), the field on the left
+renames a marker and the bin removes it. The exam suggests one point per marker and warns when the points do not
+split into halves per marker. Labelling questions are meant for exams: the practice platform and the live quiz show
+only choice questions.
 
 ### Formulas
 
@@ -532,7 +561,7 @@ Every command accepts `--json` and then answers in JSON instead of text, for scr
 | `markwise pool languages <pool> [de,en]` | show the languages of a pool, or change them |
 | `markwise pool init <folder> --name <name> [--languages de,en] [--prefix <prefix>]` | create an empty pool; `--prefix` fixes the prefix of new identifiers |
 | `markwise pool unwrap <pool> [--yes]` | count, and with `--yes` join, text lines that were wrapped by hand into paragraphs |
-| `markwise question new <pool> --concept <concept> [--type single\|multiple\|free_text]` | create a question from the template of its type |
+| `markwise question new <pool> --concept <concept> [--type single\|multiple\|free_text\|labels]` | create a question from the template of its type |
 | `markwise question list <pool or module> [--search] [--concept] [--status] [--type] [--level] [--use practice\|exam] [--public yes\|no] [--findings errors\|warnings\|none]` | list questions, searched and filtered; a module folder lists all its pools |
 | `markwise question show <pool> <id>` | print a question file |
 | `markwise question release <pool> <id> [--by <name>]` | release a question as examiner; a second examiner adds their name |

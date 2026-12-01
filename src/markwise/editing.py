@@ -23,6 +23,7 @@ from .question import FIELD_ORDER, INHERITED, ConflictError, Question, default_a
 EDITABLE = tuple(k for k in FIELD_ORDER if k not in ("id", "concept", "status", "released_by", "created_by",
                                                      "created_at", "changed_by", "changed_at"))
 OPTION_KEYS = ("id", "correct", "text", "feedback")
+LABEL_KEYS = ("id", "answer", "accept")
 # Fields that disappear from the file when the editor leaves them empty; all others always stay.
 OPTIONAL = ("variant_of", "coverage", "misconception", "session", "image", "images", "image_columns", "code",
             "code_language", "time_seconds", "takeaway", "keep_order")
@@ -64,13 +65,14 @@ def _merge(old, new):
     return new
 
 
-def _merge_options(old: list | None, new: list[dict]) -> list:
+def _merge_options(old: list | None, new: list[dict], keys: tuple = OPTION_KEYS) -> list:
+    """Options (or a labelling question's markers) by their id, so that each keeps its comments and layout."""
     by_id = {str(o.get("id")): o for o in (old or []) if isinstance(o, dict)}
     result = []
     for option in new:
         existing = by_id.get(str(option.get("id")))
         merged = existing if existing is not None else CommentedMap()
-        for key in OPTION_KEYS:
+        for key in keys:
             if key in option:
                 merged[key] = _merge(merged.get(key), option[key])
         result.append(merged)
@@ -128,6 +130,8 @@ def apply(data: CommentedMap, fields: dict) -> bool:
         changed = True
         if key == "options":
             data[key] = _merge_options(data.get(key), value)
+        elif key == "labels":
+            data[key] = _merge_options(data.get(key), value, LABEL_KEYS)
         elif key in data:
             data[key] = _merge(data[key], value)
         else:

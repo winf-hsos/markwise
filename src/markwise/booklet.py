@@ -67,6 +67,8 @@ WORDS = {
         "undo": ", und Sie nehmen sie zurück, indem Sie das Kästchen vollständig ausmalen",
         "pen": PEN_HINT["de"],
         "single": "Genau eine Antwort ist richtig.", "multiple": "Eine oder mehrere Antworten sind richtig.",
+        "labels": "Schreiben Sie zu jeder Markierung den passenden Begriff.",
+        "also": "auch",
         "sheet_note": "Kreuzen Sie Ihre Antworten auf dem Antwortbogen an. Nur der Antwortbogen wird bewertet.",
         "inline_note": "Kreuzen Sie Ihre Antworten direkt unter den Fragen an. Bitte trennen Sie keine Seiten heraus.",
         "student_note": "Tragen Sie Ihre Matrikelnummer oben in die Felder ein, ganz links beginnend, und kreuzen "
@@ -89,6 +91,8 @@ WORDS = {
         "undo": ", and take it back by filling the box completely",
         "pen": PEN_HINT["en"],
         "single": "Exactly one answer is correct.", "multiple": "One or more answers are correct.",
+        "labels": "Write the matching term next to each marker.",
+        "also": "also",
         "sheet_note": "Tick your answers on the answer sheet. Only the answer sheet is marked.",
         "inline_note": "Tick your answers right below the questions. Please do not tear out any pages.",
         "student_note": "Write your student number into the fields at the top, starting at the far left, and tick "
@@ -134,6 +138,7 @@ class Item:
     expected: str = ""
     marking_notes: str = ""
     keep_order: bool = False  # the options are never shuffled
+    labels: list[dict] = field(default_factory=list)  # labelling question: {id, answer, accept}
 
 
 MONTHS_EN = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -180,6 +185,8 @@ def item_of(pool: Pool, qid: str, lang: str, number: int = 0, points: float = 0)
         image_columns=q.image_columns, options=options, lines=int(q.get("lines") or 8),
         half_points=q.get("half_points") is True, expected=_pick(q.get("expected"), lang),
         marking_notes=_pick(q.get("marking_notes"), lang), keep_order=q.get("keep_order") is True,
+        labels=[{"id": str(label.get("id")), "answer": _pick(label.get("answer"), lang),
+                 "accept": _pick(label.get("accept"), lang)} for label in q.labels if isinstance(label, dict)],
     )
 
 
@@ -295,7 +302,7 @@ def _code(item: Item) -> str:
 
 def _heading(item: Item, words: dict) -> str:
     unit = words["point"] if item.points == 1 else words["points"]
-    hint = words["single"] if item.type == "single" else words["multiple"] if item.type == "multiple" else ""
+    hint = words[item.type] if item.type in ("single", "multiple", "labels") else ""
     return (f"#block(below: 2mm, grid(columns: (1fr, auto), "
             f"text(weight: \"bold\", {_s(f'{words['question']} {item.number}')}), "
             f"text(size: 9pt, fill: luma(35%), {_s(f'{item.points:g} {unit}')})))\n"
@@ -317,6 +324,35 @@ def _point_strip(item: Item, words: dict) -> str:
             f"grid(columns: {len(cells)}, column-gutter: 2.2mm, {', '.join(cells)})))\n")
 
 
+LABEL_MARKS = (("r", "✓"), ("h", "½"), ("w", "✗"))  # right, half, wrong: the examiner ticks exactly one
+
+
+def label_marks(half_points: bool) -> list[str]:
+    """The boxes of one marker's row, in print order."""
+    return [k for k, _ in LABEL_MARKS if half_points or k != "h"]
+
+
+def _label_rows(item: Item, words: dict) -> str:
+    """A labelling question's answer: per marker its letter, a line to write the term on, and the examiner's boxes
+    right, (half,) wrong, in a grey column for examiners only."""
+    marks = [(k, sign) for k, sign in LABEL_MARKS if k in label_marks(item.half_points)]
+    cells = len(marks)
+    head = ", ".join(f"align(center, text(size: 7pt, {_s(sign)}))" for _, sign in marks)
+    rows = [f"[], [], align(center, text(size: 6.5pt, fill: luma(30%), {_s(words['examiners_only'])}))",
+            f"[], [], block(inset: (x: 2mm), grid(columns: {cells}, column-gutter: 2.2mm, {head}))"]
+    for label in item.labels:
+        lid = label["id"]
+        boxes = ", ".join(f"mwbox(\"l{item.number}-{lid}-{k}\", kind: \"label\", q: {item.number}, "
+                          f"opt: \"{lid}:{k}\")" for k, _ in marks)
+        rows.append(f"text(weight: \"bold\", {_s(lid + ')')}), "
+                    "block(width: 100%, height: 9mm, stroke: (bottom: 0.4pt + luma(70%))), "
+                    f"block(fill: luma(93%), inset: (x: 2mm, y: 2mm), radius: 1mm, "
+                    f"grid(columns: {cells}, column-gutter: 2.2mm, {boxes}))")
+    # bottom-aligned, so that each marker's boxes stand level with its line
+    return (f"#block(width: 100%, inset: (left: 2mm), grid(columns: (9mm, 1fr, auto), column-gutter: 4mm, "
+            f"align: bottom, row-gutter: 1.5mm, {', '.join(rows)}))\n")
+
+
 def _lines(count: int) -> str:
     return (f"#block(width: 100%, breakable: false, stack(spacing: 0mm, "
             + ", ".join(["block(width: 100%, height: 8mm, stroke: (bottom: 0.4pt + luma(70%)))"] * max(count, 1))
@@ -334,12 +370,14 @@ def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free
             rows.append(f"{mark}, text(weight: \"bold\", \"{option['id']}\"), [{markdown(option['text'])}]")
         out.append(f"#block(inset: (left: 2mm), grid(columns: ({BOX + 1.5}mm, 5mm, 1fr), row-gutter: 3.2mm, "
                    f"column-gutter: 1.5mm, {', '.join(rows)}))\n")
+    elif free_text_answers and item.type == "labels":
+        out.append(_label_rows(item, words))
     elif free_text_answers:
         out.append(_lines(item.lines))
         out.append(_point_strip(item, words))
     else:
         out.append(f"#text(size: 9pt, style: \"italic\", {_s(words['free_text_here'].format(n=item.number))})\n")
-    # A choice question stays on one page with its options; a free-text question may run on with its lines.
+    # A choice or labelling question stays on one page with its figure; a free-text question may run on with its lines.
     breakable = "true" if item.type == "free_text" else "false"
     return f"#block(breakable: {breakable}, below: 9mm, [{''.join(out)}])\n"
 
@@ -663,7 +701,7 @@ def _question_booklets(exam: Exam, shown: dict[int, list[Item]], plans: list[Boo
 
 def _answer_sheet(items: list[Item], words: dict, cover_space: str) -> str:
     choice = [i for i in items if i.type in ("single", "multiple")]
-    free = [i for i in items if i.type == "free_text"]
+    free = [i for i in items if i.type in ("free_text", "labels")]
     rows = []
     for i in choice:
         cells = [f"text(weight: \"bold\", \"{i.number}\")"]
@@ -674,7 +712,8 @@ def _answer_sheet(items: list[Item], words: dict, cover_space: str) -> str:
             + "".join(f"#block(below: 4.5mm, {row})" for row in rows) + "]\n") if rows else ""
     answers = "".join(
         f"#block(breakable: true, below: 9mm, [#text(weight: \"bold\", {_s(words['question'] + ' ' + str(i.number))})"
-        f"#parbreak(){_lines(i.lines)}{_point_strip(i, words)}])\n" for i in free)
+        f"#parbreak(){_label_rows(i, words) if i.type == 'labels' else _lines(i.lines) + _point_strip(i, words)}])\n"
+        for i in free)
     # The answer sheet is what is filled in, so it says again how, with the same examples as the cover.
     rule = (f"#block(width: 100%, inset: 3mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), "
             f"[{_how_to_tick(words)}])\n#v(4mm)\n")
@@ -782,8 +821,15 @@ def _answer_key(exam: Exam, items: list[Item], words: dict, module: Module, lang
             body.append(f"#grid(columns: (5mm, 1fr, auto), row-gutter: 2.5mm, column-gutter: 2mm, {', '.join(rows)})\n")
         if item.type == "free_text":
             body.append(f"#text(weight: \"bold\", size: 9.5pt, {_s(words['expected'])})\n\n{markdown(item.expected)}\n\n")
-            if item.marking_notes.strip():
-                body.append(f"#text(weight: \"bold\", size: 9.5pt, {_s(words['marking'])})\n\n{markdown(item.marking_notes)}\n\n")
+        if item.type == "labels":
+            rows = []
+            for label in item.labels:
+                also = f" ({words['also']}: {label['accept']})" if label["accept"].strip() else ""
+                rows.append(f"text(weight: \"bold\", {_s(label['id'] + ')')}), [{_inline(label['answer'] + also)}]")
+            body.append(f"#text(weight: \"bold\", size: 9.5pt, {_s(words['expected'])})\n\n"
+                        f"#grid(columns: (9mm, 1fr), row-gutter: 2.5mm, {', '.join(rows)})\n\n")
+        if item.type in ("free_text", "labels") and item.marking_notes.strip():
+            body.append(f"#text(weight: \"bold\", size: 9.5pt, {_s(words['marking'])})\n\n{markdown(item.marking_notes)}\n\n")
         parts.append(f"#block(breakable: true, below: 7mm, [{''.join(body)}])\n")
     if exam.shuffle != "none" and plans and variants:
         parts.append(_variant_keys(exam, items, plans, variants, words))

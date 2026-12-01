@@ -42,7 +42,7 @@ def family_of(question: Question) -> str:
 def _drawable(question: Question, pool: Pool, language: str) -> bool:
     if not question.exam or question.status == "retired":
         return False
-    if question.type not in ("single", "multiple", "free_text"):
+    if question.type not in ("single", "multiple", "free_text", "labels"):
         return False
     if question.type in ("single", "multiple") and len(question.options) < pool.settings.min_options:
         return False
@@ -121,7 +121,7 @@ def draw(exam: Exam, module: Module, rng: random.Random | None = None, avoid_oth
         if len(chosen) < row.count:
             report.shortfalls.append(Shortfall(index, row.count, len(chosen)))
         chosen.sort(key=lambda q: (_level_rank(q), q.id))
-        by_row.append([ExamQuestion(row.pool, q.id, row.points or suggest_points(q.get("time_seconds")))
+        by_row.append([ExamQuestion(row.pool, q.id, row.points or suggest_points(q.get("time_seconds"), len(q.labels)))
                        for q in chosen])
         report.drawn += len(chosen)
     _place(exam, by_row)

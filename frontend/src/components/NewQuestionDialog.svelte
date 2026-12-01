@@ -82,7 +82,7 @@
     <div class="field">
       <span>{t("newQ.type")}</span>
       <div class="seg seg-wide" role="group" aria-label={t("newQ.type")}>
-        {#each ["single", "multiple", "free_text"] as v}
+        {#each ["single", "multiple", "free_text", "labels"] as v}
           <button type="button" class:on={type === v} onclick={() => (type = v)}>{t(`type.${v}`)}</button>
         {/each}
       </div>

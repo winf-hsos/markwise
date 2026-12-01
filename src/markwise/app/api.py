@@ -767,11 +767,12 @@ class Api:
                 "pool": pool_path, "id": qid, "type": item.type, "stem": item.stem, "code": item.code,
                 "code_language": item.code_language, "image_columns": item.image_columns, "lines": item.lines,
                 "half_points": item.half_points, "options": [{"id": o["id"], "text": o["text"]} for o in item.options],
+                "labels": [label["id"] for label in item.labels],
                 "figures": [{"name": path.name, "data": catalog.data_url(path)} for path in item.figures],
             })
         words = booklet.WORDS[lang]
         return {"items": items, "words": {k: words[k] for k in ("question", "point", "points", "single", "multiple",
-                                                                 "examiners_only")}}
+                                                                 "labels", "examiners_only")}}
 
     @_answer
     def open_printed(self, exam_path: str, name: str) -> None:

@@ -32,8 +32,11 @@ LANGUAGES = ("de", "en")
 UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
-def suggest_points(seconds: int | None) -> float:
-    """One point per minute of answering time, rounded to half points, at least one."""
+def suggest_points(seconds: int | None, labels: int = 0) -> float:
+    """One point per minute of answering time, rounded to half points, at least one; a labelling question gets one
+    point per marker."""
+    if labels:
+        return float(labels)
     if not seconds:
         return 1.0
     return max(1.0, round(seconds / 60 * 2) / 2)
@@ -292,7 +295,7 @@ class Exam:
         if any(q.pool == ref and q.id == qid for q in self.questions):
             raise ValueError(f"{qid} is in the exam already")
         question = Pool.open(module.pool_root(ref)).find(qid)
-        entry = ExamQuestion(ref, qid, float(points) if points is not None else suggest_points(question.get("time_seconds")))
+        entry = ExamQuestion(ref, qid, float(points) if points is not None else suggest_points(question.get("time_seconds"), len(question.labels)))
         self.questions.append(entry)
         return entry
 
@@ -353,6 +356,13 @@ class Exam:
                 add(ERROR, entry.id, "exam_language", f"{entry.id} has no text in {self.language}", id=entry.id, lang=self.language)
             if not entry.points > 0 or math.isnan(entry.points):
                 add(ERROR, entry.id, "exam_points", f"{entry.id} needs more than 0 points", id=entry.id)
+            elif question.type == "labels" and question.labels:
+                # each marker counts the same; a share that is not a whole or half point makes odd totals
+                each = entry.points / len(question.labels)
+                if abs(each * 2 - round(each * 2)) > 1e-9:
+                    add(WARNING, entry.id, "exam_label_points", f"{entry.id}: {entry.points:g} points over "
+                        f"{len(question.labels)} markers give {each:.2f} each", id=entry.id, points=f"{entry.points:g}",
+                        count=len(question.labels), each=f"{each:.2f}".rstrip("0").rstrip("."))
             section = self.section_of(index)
             if section and section.concept and (section.pool, section.concept) != (entry.pool, question.concept):
                 add(WARNING, entry.id, "exam_section_concept", f"{entry.id} is not about the concept of {section.title}",

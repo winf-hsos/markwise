@@ -1,0 +1,140 @@
+"""Labelling questions: a figure with markers, a term written for each, marked per marker by the examiner. Invented
+questions, figures and ticks only."""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+import pymupdf
+import pytest
+
+from markwise import booklet, editing, grading, scans
+from markwise.checks import check_question
+from markwise.exam import Exam
+from markwise.importer import import_pool
+from markwise.module import Module
+from markwise.question import insert_field
+
+from test_core import write_legacy
+from test_scans import a_everywhere, filled_in, tick, write_pdf
+
+
+def _figure(pool, name="shapes"):
+    img = np.full((240, 480, 3), 255, np.uint8)
+    cv2.circle(img, (100, 130), 60, (60, 60, 60), 3)
+    cv2.rectangle(img, (200, 70), (320, 190), (60, 60, 60), 3)
+    pool.images_dir.mkdir(exist_ok=True)
+    cv2.imwrite(str(pool.images_dir / f"{name}.png"), img)
+    return name
+
+
+@pytest.fixture
+def module(tmp_path):
+    import_pool(write_legacy(tmp_path / "legacy"), tmp_path / "pool")
+    return Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
+
+
+def labelling(pool, half_points=True):
+    q = pool.new_question("colours", "labels", author="Examiner A")
+    q.data["stem"]["en"], q.data["stem"]["de"] = "Label the shapes.", "Beschriften Sie die Formen."
+    for label, (en, de, also) in zip(q.data["labels"], [("circle", "Kreis", "round"), ("square", "Quadrat", ""),
+                                                       ("triangle", "Dreieck", "")]):
+        label["answer"]["en"], label["answer"]["de"], label["accept"]["en"] = en, de, also
+    q.data["half_points"] = half_points
+    insert_field(q.data, "image", _figure(pool))
+    q.data["status"] = "released"
+    q.save()
+    return q
+
+
+def codes(q, pool):
+    return {f.code for f in check_question(q, pool)}
+
+
+def test_a_new_labelling_question_is_for_exams_and_asks_for_its_terms(module):
+    pool = module.open_pools()[0]
+    q = pool.new_question("colours", "labels", author="")
+    assert q.public is False and q.exam is True and [label["id"] for label in q.labels] == ["a", "b", "c"]
+    assert {"stem_missing", "label_answer_missing", "label_figure"} <= codes(q, pool)
+    done = labelling(pool)
+    assert {f.code for f in check_question(done, pool) if f.severity == "error"} == set()
+    done.data["labels"][1]["id"] = "a"
+    done.data["labels"][2]["id"] = "c)"
+    assert {"label_ids", "label_id"} <= codes(done, pool)
+
+
+def test_the_editor_changes_markers_by_their_id(module):
+    pool = module.open_pools()[0]
+    q = labelling(pool)
+    new = [{"id": "a", "answer": {"en": "disc"}}, {"id": "d", "answer": {"en": "hexagon", "de": "Sechseck"}}]
+    assert editing.apply(q.data, {"labels": new})
+    assert [label["id"] for label in q.labels] == ["a", "d"]
+    assert q.labels[0]["answer"] == {"en": "disc", "de": "Kreis"} and q.labels[0]["accept"]["en"] == "round"
+
+
+def test_points_are_one_per_marker_and_odd_shares_are_flagged(module):
+    pool = module.open_pools()[0]
+    q = labelling(pool)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    entry = exam.add(module, pool.root, q.id)
+    assert entry.points == 3
+    entry.points = 2
+    assert "exam_label_points" in {f.code for f in exam.check(module)}
+
+
+def test_the_answer_key_names_every_term_and_its_alternatives(module):
+    pool = module.open_pools()[0]
+    q = labelling(pool)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "sheet", author="")
+    exam.add(module, pool.root, q.id)
+    exam.save()
+    printed = booklet.print_exam(exam)
+    key = next(p for p in printed.files if p.name == "Answer key.pdf")
+    text = pymupdf.open(key).load_page(0).get_text()
+    assert "circle (also: round)" in text and "square" in text
+    sheet = next(p for p in printed.files if p.name == "Answer sheet.pdf")
+    assert "Examiners only" in "".join(page.get_text() for page in pymupdf.open(sheet))
+
+
+def test_each_marker_is_read_marked_and_graded(module, tmp_path):
+    pool = module.open_pools()[0]
+    q = labelling(pool)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    exam.examiners = ["Examiner A", "Examiner B"]
+    exam.add(module, pool.root, "co-002")
+    exam.add(module, pool.root, q.id)
+    exam.save()
+    marking = {"001": {"a": "r", "b": "h", "c": "w"}, "002": {"a": "r", "b": "r", "c": None}}
+
+    def mark(img, layout, box, info, page):
+        if box.kind == "label":
+            lid, kind = box.option.split(":")
+            if marking[info["booklet"]][lid] == kind:
+                tick(img, layout, box)
+        else:
+            a_everywhere(img, layout, box, info, page)
+
+    images, layout = filled_in(exam, mark)
+    kinds = {b["kind"] for v in layout["variants"].values() for b in v["boxes"]}
+    assert "label" in kinds
+    result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    # booklet 002 left marker c unmarked: a person decides, with the written line in the crop
+    labels = [c for c in result["cases"] if c["kind"] == "label"]
+    assert [(c["key"], c["option"], c["reading"]) for c in labels] == [("002/label:2:c", "c", "")]
+    assert (scans.folder_of(exam) / labels[0]["crop"]).exists()
+    booklets = {b["booklet"]: b for b in result["booklets"]}
+    assert booklets["001"]["labels"][2] == {"a": 1.0, "b": 0.5, "c": 0.0}
+
+    graded = grading.grade(exam)
+    rows = {r["booklet"]: r for r in graded["rows"]}
+    assert rows["001"]["scores"][2] == 1.5 and rows["002"]["scores"][2] is None
+    assert graded["pending"]["unmarked"] == 1 and not graded["final"]
+    with pytest.raises(scans.ScanError):
+        scans.decide(exam, "002/label:2:c", "0.7")
+    scans.decide(exam, "002/label:2:c", "0,5")
+    graded = grading.grade(exam)
+    rows = {r["booklet"]: r for r in graded["rows"]}
+    assert rows["002"]["scores"][2] == 2.5 and graded["pending"]["unmarked"] == 0
+    analysis = next(a for a in graded["analysis"] if a["number"] == 2)
+    assert analysis["labels"] == [{"id": "a", "rate": 1.0}, {"id": "b", "rate": 0.75}, {"id": "c", "rate": 0.25}]
+    assert grading.write_results(exam).exists()

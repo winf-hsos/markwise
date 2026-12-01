@@ -6,7 +6,9 @@ Each question scores from what the booklets ticked, by the exam's own option ide
 - a multiple-choice question, with the exam's scoring "all" (the default), gets its points when exactly its correct
   options are ticked, else none; with "partial" it gets the share (right ticks - wrong ticks) / correct options of
   its points, never below zero, so that no question takes points from another (letter c);
-- a free-text question gets the points ticked in its strip, or a person's decision.
+- a free-text question gets the points ticked in its strip, or a person's decision;
+- a labelling question gets its points in equal shares per marker: the share in full where the examiner ticked
+  "right", half where "half", none where "wrong", or what a person decided.
 
 Then, as the regulations fix it for exams by the answer-choice procedure:
 
@@ -60,6 +62,7 @@ class Question:
     correct: list[str] = field(default_factory=list)  # option ids
     options: list[str] = field(default_factory=list)
     struck: bool = False
+    labels: list[str] = field(default_factory=list)  # a labelling question's markers
 
 
 def grade_of(points: float, mark: float, maximum: float) -> tuple[float, float | None]:
@@ -84,6 +87,14 @@ def score(question: Question, chosen: list[str] | None, scoring: str) -> float:
     return round(question.points * max(0, right - wrong) / len(correct), 4)
 
 
+def label_score(question: Question, credits: dict[str, float | None] | None) -> float | None:
+    """Points for a labelling question from the credit of each marker (1, 0.5 or 0); None while a marker is not read
+    (its page is missing) or still to be decided."""
+    if not question.labels or credits is None or any(credits.get(lid) is None for lid in question.labels):
+        return None
+    return round(question.points * sum(credits[lid] for lid in question.labels) / len(question.labels), 4)
+
+
 def struck_of(exam: Exam) -> dict:
     path = scans.folder_of(exam) / GRADING
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"struck": []}
@@ -96,7 +107,8 @@ def questions_of(exam: Exam, module: Module | None = None) -> list[Question]:
     for n, q in enumerate(exam.questions, 1):
         item = item_of(exam.open_pool(module, q.pool), q.id, exam.language, n, q.points)
         out.append(Question(n, q.pool, q.id, item.type, q.points, [o["id"] for o in item.options if o["correct"]],
-                            [o["id"] for o in item.options], (q.pool, q.id) in struck))
+                            [o["id"] for o in item.options], (q.pool, q.id) in struck,
+                            [label["id"] for label in item.labels]))
     return out
 
 
@@ -139,6 +151,10 @@ def grade(exam: Exam, module: Module | None = None) -> dict:
                     if value > q.points:
                         notes.append({"code": "points_above_maximum", "question": q.number})
                     scores[q.number] = min(value, q.points)
+            elif q.type == "labels":
+                scores[q.number] = label_score(q, b["labels"].get(q.number))
+                credits = b["labels"].get(q.number) or {}
+                pending["unmarked"] += sum(1 for lid in q.labels if lid in credits and credits[lid] is None)
             else:
                 scores[q.number] = score(q, b["answers"].get(q.number), exam.scoring)
         if b["missing_pages"]:
@@ -179,9 +195,17 @@ def grade(exam: Exam, module: Module | None = None) -> dict:
             flags.append("very_easy")
         if r is not None and r < 0.1:
             flags.append("no_discrimination" if r >= 0 else "negative_discrimination")
-        analysis.append({"number": q.number, "pool": q.pool, "id": q.id, "type": q.type, "points": q.points,
-                         "rate": None if rate is None else round(rate, 3),
-                         "discrimination": None if r is None else round(r, 3), "flags": flags, "struck": q.struck})
+        entry = {"number": q.number, "pool": q.pool, "id": q.id, "type": q.type, "points": q.points,
+                 "rate": None if rate is None else round(rate, 3),
+                 "discrimination": None if r is None else round(r, 3), "flags": flags, "struck": q.struck}
+        if q.type == "labels":
+            # which marker was hard: the share of the credit reached, over the booklets that have it
+            marks = [b["labels"].get(q.number) or {} for b in read["booklets"]]
+            entry["labels"] = []
+            for lid in q.labels:
+                got = [m[lid] for m in marks if m.get(lid) is not None]
+                entry["labels"].append({"id": lid, "rate": round(statistics.fmean(got), 3) if got else None})
+        analysis.append(entry)
 
     grades = [r["grade"] for r in rows]
     scale = {f"{g:.1f}": grades.count(g) for g in [s[1] for s in STEPS] + [FAIL]}
@@ -231,7 +255,7 @@ WORDS = {
            "protected": "Note ohne Streichung (§ 5 Abs. 3 d AT)", "pages_missing": "Seiten fehlen",
            "cases_open": "Zweifelsfälle offen", "points_above_maximum": "Punkte über dem Maximum gekappt",
            "strike_protected": "Note ohne Streichung", "very_hard": "sehr schwer", "very_easy": "sehr leicht",
-           "no_discrimination": "trennt nicht", "negative_discrimination": "trennt verkehrt"},
+           "no_discrimination": "trennt nicht", "negative_discrimination": "trennt verkehrt", "marker": "Markierung"},
     "en": {"grades": "Grades", "analysis": "Item analysis", "overview": "Overview", "booklet": "Booklet",
            "number": "Student number", "name": "Name", "points": "Points", "maximum": "Maximum", "percent": "Percent",
            "grade": "Grade", "notes": "Notes", "question": "Question", "id": "Question id", "type": "Type",
@@ -243,7 +267,8 @@ WORDS = {
            "protected": "grade without the strike (§ 5 (3) d AT)", "pages_missing": "pages missing",
            "cases_open": "doubtful cases open", "points_above_maximum": "points above the maximum capped",
            "strike_protected": "grade without the strike", "very_hard": "very hard", "very_easy": "very easy",
-           "no_discrimination": "does not discriminate", "negative_discrimination": "discriminates the wrong way"},
+           "no_discrimination": "does not discriminate", "negative_discrimination": "discriminates the wrong way",
+           "marker": "marker"},
 }
 
 
@@ -270,6 +295,8 @@ def write_results(exam: Exam) -> Path:
     for a in result["analysis"]:
         items.append([a["number"], a["id"], a["type"], a["points"], a["rate"], a["discrimination"],
                       ", ".join(w[f] for f in a["flags"]), w["yes"] if a["struck"] else ""])
+        for label in a.get("labels", []):  # a labelling question: the facility of each marker below it
+            items.append([f"{a['number']} {label['id']})", "", w["marker"], "", label["rate"], "", "", ""])
     overview = book.create_sheet(w["overview"])
     lines = [
         ([w["provisional"]] if not result["final"] else []),

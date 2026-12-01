@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import formulas
 from .pool import Pool
-from .question import LEVELS, STATUSES, TYPES, Question
+from .question import LABEL_ID, LEVELS, STATUSES, TYPES, Question
 
 ERROR, WARNING, NOTE = "error", "warning", "note"
 
@@ -16,6 +17,7 @@ ERROR, WARNING, NOTE = "error", "warning", "note"
 LENGTH_FACTOR = 1.8
 LENGTH_MIN_CHARS = 25
 PRACTICE_MIN_OPTIONS = 2  # a question only for practice: a choice needs two options at least
+MAX_LABELS = 12  # markers in one figure: more fit neither the figure nor the page
 
 
 @dataclass
@@ -114,7 +116,40 @@ def check_question(q: Question, pool: Pool) -> list[Finding]:
             add(ERROR, "half_points_bool", "half_points must be true or false")
         if missing := _texts(q.get("expected"), s.languages):
             add(WARNING, "expected_missing", f"expected answer missing in {', '.join(missing)}", langs=", ".join(missing))
+    elif q.type == "labels":
+        _check_labels(q, pool, add)
     return out
+
+
+def _check_labels(q: Question, pool: Pool, add) -> None:
+    """A labelling question: markers as printed in the figure, each with the term expected for it."""
+    if "half_points" in q.data and not isinstance(q.get("half_points"), bool):
+        add(ERROR, "half_points_bool", "half_points must be true or false")
+    if "labels" not in q.data:
+        add(ERROR, "field_missing", "field 'labels' is missing", field="labels")
+        return
+    labels = q.labels
+    if not 1 <= len(labels) <= MAX_LABELS:
+        add(ERROR, "label_count", f"{len(labels)} markers, allowed are 1 to {MAX_LABELS}", count=len(labels),
+            max=MAX_LABELS)
+    if not all(isinstance(label, dict) for label in labels):
+        add(ERROR, "label_shape", "every marker must be a mapping with id, answer and accept")
+        return
+    ids = [str(label.get("id") or "") for label in labels]
+    bad = [i for i in ids if not re.match(LABEL_ID, i)]
+    if bad:
+        add(ERROR, "label_id", f"markers are one to three letters or digits, not {', '.join(repr(b) for b in bad)}",
+            ids=", ".join(bad) or "''")
+    if len(set(ids)) != len(ids):
+        add(ERROR, "label_ids", "markers are not unique")
+    for label in labels:
+        if missing := _texts(label.get("answer"), pool.settings.languages):
+            add(ERROR, "label_answer_missing", f"marker {label.get('id')}: term missing in {', '.join(missing)}",
+                label=label.get("id"), langs=", ".join(missing))
+    if not q.images:
+        add(WARNING, "label_figure", "a labelling question needs the figure with its markers")
+    if q.public:
+        add(NOTE, "label_practice", "the practice platform and the live quiz show choice questions only")
 
 
 def _check_options(q: Question, pool: Pool, add) -> None:

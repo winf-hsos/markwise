@@ -123,12 +123,12 @@ def concept_overview(pool: Pool, lang: str = "de") -> list[dict]:
             "questions": len(items),
             "retired": len(by_concept.get(concept["id"], [])) - len(items),
             "levels": {v: count("level", v) for v in ("remember", "understand", "apply")},
-            "types": {v: count("type", v) for v in ("single", "multiple", "free_text")},
+            "types": {v: count("type", v) for v in ("single", "multiple", "free_text", "labels")},
             "statuses": {v: count("status", v) for v in ("draft", "released", "piloted")},
             "practice": sum(1 for r in items if r["public"]),
             "exam": sum(1 for r in items if r["exam"]),
             "both": sum(1 for r in items if r["public"] and r["exam"]),
-            "without_variant": sum(1 for r in items if r["public"] and not r["exam"] and r["type"] != "free_text"
+            "without_variant": sum(1 for r in items if r["public"] and not r["exam"] and r["type"] in ("single", "multiple")
                                    and not r["variants"]),
             "with_errors": sum(1 for r in items if r["errors"]),
             "with_warnings": sum(1 for r in items if r["warnings"] and not r["errors"]),

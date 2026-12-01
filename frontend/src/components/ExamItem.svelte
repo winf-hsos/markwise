@@ -3,7 +3,8 @@
   import { inline } from "../lib/inline.js";
 
   // One question as the printed booklet shows it: number and points, what kind of answer is expected, the text,
-  // code and figures, the options with empty boxes, or the lines and the point strip of a free-text question.
+  // code and figures, the options with empty boxes, the lines and the point strip of a free-text question, or a line
+  // and the examiner's boxes per marker of a labelling question.
   // `item` comes from exam_items, `words` are the booklet's words in the exam's language. `brief` leaves out
   // the answers and keeps figures and code small, so that a question takes little room.
   let { item, number, points, words, brief = false } = $props();
@@ -21,7 +22,7 @@
     <b>{words.question} {number}</b>
     <span>{points.toLocaleString(undefined, { maximumFractionDigits: 1 })} {unit}</span>
   </div>
-  {#if item.type === "single" || item.type === "multiple"}<div class="booklet-hint">{words[item.type]}</div>{/if}
+  {#if item.type === "single" || item.type === "multiple" || item.type === "labels"}<div class="booklet-hint">{words[item.type]}</div>{/if}
   <div class="booklet-stem">{@html inline(item.stem)}</div>
   {#if item.code}<pre class="booklet-code hljs"><code>{@html highlight(item.code, item.code_language)}</code></pre>{/if}
   {#if item.figures.length}
@@ -36,6 +37,14 @@
     <div class="booklet-strip">
       <span>{words.examiners_only}</span>
       {#each strip as s}<span class="cell"><small>{s}</small><i></i></span>{/each}
+    </div>
+  {:else if item.type === "labels"}
+    <div class="booklet-labels">
+      <span></span><span></span><span class="booklet-labels-head">{words.examiners_only}</span>
+      {#each item.labels ?? [] as id}
+        <b>{id})</b><i class="booklet-line"></i>
+        <span class="booklet-marks">{#each item.half_points ? ["✓", "½", "✗"] : ["✓", "✗"] as s}<span class="cell"><small>{s}</small><i></i></span>{/each}</span>
+      {/each}
     </div>
   {:else}
     <ol class="booklet-options">

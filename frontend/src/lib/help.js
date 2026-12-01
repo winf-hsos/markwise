@@ -88,6 +88,7 @@ export const HELP = {
         "Ein Klick auf einen Text der Frage macht ihn zu einem Feld mit seinem Markdown; der Haken, Strg+Enter oder ein Klick daneben speichert, Escape verwirft. Formeln schreibst du als LaTeX zwischen $ und $, abgesetzt zwischen $$ und $$.",
         "Die Labels neben der Kennung sind die Einstellungen der Frage: Thema, Typ, Niveau, Zeit, Status und Verwendung. Ein Klick öffnet die Auswahl; im Status liegen Freigeben, Freigabe zurücknehmen und Ausmustern. Ein neues Thema verschiebt die Frage mit ihren Klausurvarianten dorthin, die Kennung bleibt.",
         "„Details“ zeigt Begründungen, den Merksatz für die Übung, Bewertungshinweise, Abbildungen und Code, die Herkunft, die Prüfung mit KI und alle Befunde.",
+        "Eine Beschriftungsfrage zeigt eine Abbildung, in der die Beschriftungen durch Markierungen wie a), b), c) ersetzt sind; die Studierenden schreiben zu jeder den Begriff. Du legst je Markierung den erwarteten Begriff und andere, die auch zählen, fest; im Heft kreuzt die Korrektur je Markierung richtig, falsch oder halb richtig an. Die Abbildung mit den Markierungen bereitest du selbst vor.",
         "Mit den Pfeilen über der Frage, Alt+←/→ oder Bild ↑/↓ blätterst du durch die Liste, auch wenn sie ausgeblendet ist.",
       ],
       tour: [
@@ -112,6 +113,7 @@ export const HELP = {
         "A click on a text of the question turns it into a field with its Markdown; the tick, Ctrl+Enter or a click elsewhere saves, Escape discards. Formulas are LaTeX between $ and $, set apart between $$ and $$.",
         "The labels next to the identifier are the question's settings: concept, type, level, time, status and use. A click opens the choice; the status holds release, withdrawing your release and retiring. Another concept moves the question there with its exam variants; the identifier stays.",
         "“Details” shows rationales, the takeaway for practice, marking notes, figures and code, where the question comes from, the check with AI and all findings.",
+        "A labelling question shows a figure whose labels are replaced by markers such as a), b), c); students write the term for each. For each marker you set the expected term and others that count as well; in the booklet the examiner ticks right, wrong or half right per marker. You prepare the figure with its markers yourself.",
         "The arrows above the question, Alt+←/→ or Page Up/Down page through the list, also while it is hidden.",
       ],
       tour: [

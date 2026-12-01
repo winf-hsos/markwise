@@ -539,6 +539,16 @@ div.inline-view { white-space: pre-wrap; }
 .option-remove { opacity: 0; transition: opacity 0.1s; }
 .sheet-options li:hover .option-remove, .option-remove:focus-visible { opacity: 1; }
 .add-option { margin: 8px 0 4px 32px; }
+/* a labelling question: per marker its id, the expected term and the other terms that count */
+.labels { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font: 15px/1.5 var(--print); }
+.labels li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.labels:not(.sheet-labels) li { display: block; }
+.labels b { font-family: var(--ui); font-size: 13px; color: var(--muted); margin-right: 4px; }
+.label-id { width: 36px; height: 26px; padding: 0 4px; text-align: center; font: 600 13px var(--ui); }
+.label-texts { display: grid; gap: 2px; min-width: 0; }
+.label-texts .label-accept { font-size: 13px; color: var(--muted); }
+.sheet-labels li:hover .option-remove { opacity: 1; }
+.sheet-labels + .add-option { margin-left: 46px; }
 .tag-select { width: auto; height: 24px; padding: 0 22px 0 8px; font-size: 12px; }
 .preview-title .chips { display: inline-flex; gap: 4px; }
 .preview-title .chip { height: 24px; padding: 0 9px; font-size: 12px; }
@@ -1018,6 +1028,14 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .booklet-strip { display: inline-flex; align-items: flex-end; gap: 6px; padding: 6px 10px; background: #ececec; border-radius: 3px; font-size: 11px; color: #555; }
 .booklet-strip > span:first-child { margin-right: 6px; align-self: center; }
 .booklet-strip .cell { display: grid; justify-items: center; gap: 1px; }
+/* a labelling question: per marker a line to write on and the examiner's boxes beside it */
+.booklet-labels { display: grid; grid-template-columns: 30px 1fr auto; align-items: end; gap: 8px 10px; margin: 4px 0 6px; }
+.booklet-labels > b { font-size: 14px; }
+.booklet-line { height: 24px; border-bottom: 1px solid #bbb; }
+.booklet-labels-head { font-size: 10.5px; color: #555; text-align: center; }
+.booklet-marks { display: inline-flex; gap: 6px; padding: 3px 8px; background: #ececec; border-radius: 3px; font-size: 11px; color: #555; }
+.booklet-marks .cell { display: grid; justify-items: center; gap: 1px; }
+.booklet-marks .cell i { width: 14px; height: 14px; border: 1px solid #555; background: #fff; }
 /* a question without its answers: text only, figures and code small */
 .booklet-item.brief { padding: 10px 16px 10px; }
 .booklet-item.brief .booklet-hint { display: none; }

@@ -11,15 +11,18 @@ from ruamel.yaml.comments import CommentedMap
 
 from . import yamlio
 
-TYPES = ("single", "multiple", "free_text")
+TYPES = ("single", "multiple", "free_text", "labels")
 LEVELS = ("remember", "understand", "apply")
 STATUSES = ("draft", "released", "piloted", "retired")
 
 # How long answering a question takes, in seconds, when nobody chose otherwise.
-DEFAULT_SECONDS = {"single": 60, "multiple": 60, "free_text": 300}
+DEFAULT_SECONDS = {"single": 60, "multiple": 60, "free_text": 300, "labels": 120}
+
+# The markers of a labelling question: as printed in its figure, short letters or digits ("a", "1", "b2").
+LABEL_ID = r"^[A-Za-z0-9]{1,3}$"
 
 # Settings a variant takes from the question it varies, unless it sets them itself. Its texts are its own.
-# lines and half_points exist only for free-text questions.
+# lines exists only for free-text questions, half_points for free-text and labelling questions.
 INHERITED = ("type", "level", "time_seconds", "coverage", "misconception", "half_points", "lines")
 
 # Order of the known top-level fields when Markwise writes a new file.
@@ -28,7 +31,7 @@ FIELD_ORDER = (
     "created_by", "created_at", "changed_by", "changed_at",
     "coverage", "misconception", "session",
     "stem", "image", "images", "image_columns", "code", "code_language",
-    "options", "keep_order", "takeaway",
+    "options", "labels", "keep_order", "takeaway",
     "half_points", "lines", "expected", "marking_notes",
 )
 
@@ -142,6 +145,12 @@ class Question:
         return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 1
 
     @property
+    def labels(self) -> list:
+        """A labelling question's markers, each {id, answer: {lang: term}, accept: {lang: other terms}}."""
+        value = self.data.get("labels")
+        return value if isinstance(value, list) else []
+
+    @property
     def correct_ids(self) -> list[str]:
         return [str(o.get("id")) for o in self.options if isinstance(o, dict) and o.get("correct") is True]
 
@@ -228,6 +237,16 @@ def template(qid: str, concept: str, qtype: str, languages: list[str], n_options
         fields.update(created_by=author, created_at=today())
     if qtype == "free_text":
         fields.update(half_points=False, lines=8, expected=texts(), marking_notes=texts())
+    elif qtype == "labels":
+        # Not for practice by default: the practice platform and the live quiz show choice questions only.
+        fields.update(public=False, half_points=False, marking_notes=texts())
+        labels = []
+        for marker in ("a", "b", "c"):
+            label = CommentedMap(id=marker, answer=texts(), accept=texts())
+            label["answer"].fa.set_flow_style()
+            label["accept"].fa.set_flow_style()
+            labels.append(label)
+        fields["labels"] = labels
     else:
         options = []
         for i in range(n_options):

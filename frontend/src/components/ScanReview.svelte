@@ -47,7 +47,7 @@
     const c = current;
     // An unclear student number comes with its question mark selected, so that typing the digit replaces it.
     entry = c?.decided ? String(c.decided.value ?? "") : c?.kind === "student" ? (c.reading ?? "") : "";
-    if (c && c.kind !== "box") {
+    if (c && c.kind !== "box" && c.kind !== "label") {
       tick().then(() => {
         entryField?.focus();
         const at = entry.indexOf("?");
@@ -111,8 +111,17 @@
     const typing = event.target.closest?.("input, textarea, select");
     if (event.key === "ArrowRight" || (event.key === "Enter" && !typing && current.decided)) { move(1); event.preventDefault(); return; }
     if (event.key === "ArrowLeft") { move(-1); event.preventDefault(); return; }
-    if (typing || current.kind !== "box") return;
+    if (typing) return;
     const k = event.key.toLowerCase();
+    if (current.kind === "label") {
+      // a marker of a labelling question: right, half right or wrong, as the examiner meant it
+      const value = k === "r" || k === "1" ? 1 : k === "h" || k === "5" ? 0.5 : k === "f" || k === "w" || k === "0" ? 0
+        : null;
+      if (value !== null) { decide(value); event.preventDefault(); }
+      else if (k === "backspace" && current.decided) { decide(null); event.preventDefault(); }
+      return;
+    }
+    if (current.kind !== "box") return;
     if (k === "x" || k === "k" || k === "1") { decide("ticked"); event.preventDefault(); }
     else if (k === "l" || k === "e" || k === "0") { decide("empty"); event.preventDefault(); }
     else if (k === "backspace" && current.decided) { decide(null); event.preventDefault(); }
@@ -126,6 +135,7 @@
   function caseTitle(c) {
     if (c.kind === "box") return t("scans.case.box", { booklet: c.booklet, page: c.page, question: c.question, option: c.option });
     if (c.kind === "student") return t("scans.case.student", { booklet: c.booklet, page: c.page });
+    if (c.kind === "label") return t("scans.case.label", { booklet: c.booklet, page: c.page, question: c.question, label: c.option });
     return t("scans.case.points", { booklet: c.booklet, page: c.page, question: c.question });
   }
 
@@ -133,6 +143,10 @@
     if (c.kind === "box") return t(`scans.reason.${c.reason}`);
     if (c.kind === "student" && c.reason) return t(`scans.reason.${c.reason}`, { reading: c.reading });
     if (c.kind === "student") return c.reading ? t("scans.studentRead", { reading: c.reading }) : t("scans.studentNone");
+    if (c.kind === "label") {
+      return c.reading ? t("scans.labelRead", { reading: c.reading.split(",").map((m) => t(`scans.label.${m}`)).join(", ") })
+        : t("scans.labelNone");
+    }
     return c.reading ? t("scans.pointsRead", { reading: c.reading.replace(/,/g, ", ") }) : t("scans.pointsNone");
   }
 
@@ -140,6 +154,7 @@
     if (!c.decided) return "";
     if (c.kind === "box") return t(c.decided.state === "ticked" ? "scans.ticked" : "scans.empty");
     if (c.kind === "points") return t("scans.pointsValue", { n: Number(c.decided.value).toLocaleString() });
+    if (c.kind === "label") return t(`scans.label.${{ 1: "r", 0.5: "h", 0: "w" }[Number(c.decided.value)]}`);
     return c.decided.value;
   }
 
@@ -233,6 +248,15 @@
               {#if current.decided}<button class="btn ghost" onclick={() => decide(null)}><Icon name="undo" />{t("scans.undo")}</button>{/if}
             </div>
             <p class="hint">{t("scans.keysBox")}</p>
+          {:else if current.kind === "label"}
+            <div class="case-actions">
+              {#each [[1, "r", "R"], [0.5, "h", "H"], [0, "w", "F"]] as [value, mark, key]}
+                <button class="btn" class:primary={current.decided && Number(current.decided.value) === value} onclick={() => decide(value)}>
+                  {#if mark === "r"}<Icon name="check" />{/if}{t(`scans.label.${mark}`)}<kbd class="k">{key}</kbd></button>
+              {/each}
+              {#if current.decided}<button class="btn ghost" onclick={() => decide(null)}><Icon name="undo" />{t("scans.undo")}</button>{/if}
+            </div>
+            <p class="hint">{t("scans.keysLabel")}</p>
           {:else}
             <form class="case-actions" onsubmit={submitEntry}>
               <input class="input" bind:this={entryField} bind:value={entry} inputmode={current.kind === "student" ? "numeric" : "decimal"}

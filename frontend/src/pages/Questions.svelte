@@ -148,7 +148,7 @@
     findings: (a, b) => b.errors - a.errors || b.warnings - a.warnings || SORTS.id(a, b),
   };
   const LEVELS = ["remember", "understand", "apply"];
-  const TYPE_ICONS = { single: "single", multiple: "multiple", free_text: "freetext" };
+  const TYPE_ICONS = { single: "single", multiple: "multiple", free_text: "freetext", labels: "labels" };
   const STATUSES = ["draft", "released", "piloted", "retired"];
   let sort = $state(readSort());
   function readSort() {
@@ -419,7 +419,7 @@
         <MultiSelect bind:selected={filter.status} label={t("q.meta.status")} allLabel={t("q.all.status")}
           options={["draft", "released", "piloted", "retired"].map((v) => ({ value: v, label: t(`status.${v}`) }))} />
         <MultiSelect bind:selected={filter.type} label={t("stats.type")} allLabel={t("q.all.types")}
-          options={["single", "multiple", "free_text"].map((v) => ({ value: v, label: t(`type.${v}`) }))} />
+          options={["single", "multiple", "free_text", "labels"].map((v) => ({ value: v, label: t(`type.${v}`) }))} />
         <MultiSelect bind:selected={filter.use} label={t("q.meta.use")} allLabel={t("q.all.use")}
           options={[{ value: "practice", label: t("use.practice") }, { value: "exam", label: t("use.exam") }]} />
         <MultiSelect bind:selected={filter.findings} label={t("filter.findings")} allLabel={t("q.all.findings")}

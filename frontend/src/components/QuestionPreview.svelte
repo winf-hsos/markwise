@@ -83,10 +83,37 @@
   function removeOption(index) {
     save({ options: optionsCopy().filter((_, i) => i !== index) });
   }
+  // A labelling question: per marker of the figure its id, the expected term and other terms that count as right.
+  const MAX_LABELS = 12;
+  const labelsCopy = () => copy(question.data.labels ?? []);
+  function setLabel(index, key, value) {
+    const labels = labelsCopy();
+    labels[index][key] = key === "id" ? value : { ...(labels[index][key] ?? {}), [shown]: value };
+    save({ labels });
+  }
+  let addedLabel = $state(null); // the marker just added, whose term opens for typing
+  function addLabel() {
+    const labels = labelsCopy();
+    const used = new Set(labels.map((l) => String(l.id)));
+    // digits when the figure is numbered, letters otherwise
+    const numbered = labels.length > 0 && labels.every((l) => /^[0-9]+$/.test(String(l.id)));
+    const id = numbered
+      ? String(Math.max(...labels.map((l) => Number(l.id))) + 1)
+      : "abcdefghijkl".split("").find((c) => !used.has(c));
+    if (!id || labels.length >= MAX_LABELS) return;
+    labels.push({ id, answer: Object.fromEntries(languages.map((l) => [l, ""])), accept: {} });
+    addedLabel = id;
+    save({ labels });
+  }
+  const removeLabel = (index) => save({ labels: labelsCopy().filter((_, i) => i !== index) });
+  // A marker id: one to three letters or digits, as printed before the closing parenthesis.
+  const labelIdOk = (value) => /^[A-Za-z0-9]{1,3}$/.test(value);
   // Languages in which a text the question needs is still empty, marked on the language switch.
   const missing = $derived(can ? languages.filter((l) => {
     const text = (value) => String(value?.[l] ?? "").trim();
-    return !text(data.stem) || (data.type === "free_text" ? !text(data.expected) : (data.options ?? []).some((o) => !text(o.text)));
+    return !text(data.stem) || (data.type === "free_text" ? !text(data.expected)
+      : data.type === "labels" ? (data.labels ?? []).some((m) => !text(m.answer))
+        : (data.options ?? []).some((o) => !text(o.text)));
   }) : []);
   const open = $derived(!can || details); // everything below the answers shows
   const problems = $derived(question.findings.filter((f) => f.severity !== "note"));
@@ -156,8 +183,8 @@
           variantOf={question.data.variant_of} variants={variants.length} onchoose={onmove} />
       {/if}
       {#if can}
-        {#if data.type === "free_text"}
-          <span class="tag">{t("type.free_text")}</span>
+        {#if data.type === "free_text" || data.type === "labels"}
+          <span class="tag">{t(`type.${data.type}`)}</span>
         {:else}
           <TagPick label={t(`type.${data.type}`)} heading={t("edit.type")} hint={t("pick.hint")} faint={isInherited("type")}
             value={question.data.type ?? null} options={typeOptions} note={inheritedNote("type")} onchoose={setType} />
@@ -244,6 +271,40 @@
   {:else if data.type === "free_text"}
     {#if data.half_points}<p class="muted small">{t("q.halfPoints")}</p>{/if}
     {#if pick(data.expected)}<h4 class="sub">{t("q.expected")}</h4><p class="prose">{@html inline(pick(data.expected))}</p>{/if}
+    {#if pick(data.marking_notes)}<h4 class="sub">{t("q.markingNotes")}</h4><p class="prose">{@html inline(pick(data.marking_notes))}</p>{/if}
+  {:else if data.type === "labels" && can}
+    <h4 class="sub">{t("q.labels")}</h4>
+    <ol class="labels sheet-labels">
+      {#each question.data.labels ?? [] as label, i (i)}
+        <li>
+          <input class="label-id" value={label.id} maxlength="3" aria-label={t("sheet.labelId")} title={t("sheet.labelIdHint")}
+            onchange={(e) => { const v = e.currentTarget.value.trim(); if (labelIdOk(v)) setLabel(i, "id", v); else e.currentTarget.value = label.id; }} />
+          <div class="label-texts">
+            <InlineText tag="span" value={pick(label.answer)} placeholder={t("sheet.labelAnswer")} opened={addedLabel === label.id}
+              onsave={(v) => { addedLabel = null; setLabel(i, "answer", v); }} />
+            <InlineText tag="span" class="label-accept" value={pick(label.accept)} placeholder={t("sheet.labelAccept")}
+              onsave={(v) => setLabel(i, "accept", v)} />
+          </div>
+          <button type="button" class="icon-btn small-icon danger option-remove" title={t("sheet.removeLabel")} aria-label={t("sheet.removeLabel")}
+            onclick={() => removeLabel(i)}><Icon name="trash" /></button>
+        </li>
+      {/each}
+    </ol>
+    {#if (question.data.labels ?? []).length < MAX_LABELS}
+      <button type="button" class="btn btn-small ghost add-option" onclick={addLabel}><Icon name="plus" />{t("sheet.addLabel")}</button>
+    {/if}
+    {#if details}
+      <h4 class="sub">{t("q.markingNotes")}</h4>
+      <InlineText value={pick(question.data.marking_notes)} placeholder={t("sheet.marking")} onsave={(v) => setText("marking_notes", v)} />
+    {/if}
+  {:else if data.type === "labels"}
+    {#if data.half_points}<p class="muted small">{t("q.halfPoints")}</p>{/if}
+    <h4 class="sub">{t("q.labels")}</h4>
+    <ol class="labels">
+      {#each data.labels ?? [] as label}
+        <li><b>{label.id})</b> <span>{pick(label.answer) || "–"}</span>{#if String(pick(label.accept)).trim()}<span class="muted small"> ({t("q.labelAlso")}: {pick(label.accept)})</span>{/if}</li>
+      {/each}
+    </ol>
     {#if pick(data.marking_notes)}<h4 class="sub">{t("q.markingNotes")}</h4><p class="prose">{@html inline(pick(data.marking_notes))}</p>{/if}
   {:else if can}
     <ol class="options sheet-options" class:single={data.type === "single"}>

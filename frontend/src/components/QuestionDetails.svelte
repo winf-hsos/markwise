@@ -31,9 +31,11 @@
 
   const uses = $derived({ public: own.public === true, exam: typeof own.exam === "boolean" ? own.exam : !own.public });
 
-  // A variant varies a question of the same kind: free text a free-text question, choice a choice question.
+  // A variant varies a question of the same kind: free text a free-text question, labels a labelling question, choice
+  // a choice question.
+  const kindOf = (type) => (type === "free_text" || type === "labels" ? type : "choice");
   const variantChoices = $derived(practice.filter((p) => p.concept === own.concept && p.id !== own.id
-    && (p.type === "free_text") === (data.type === "free_text")));
+    && kindOf(p.type) === kindOf(data.type)));
 
   // --- figures and code ------------------------------------------------------------------------------------
   let codeOpen = $state(false);
@@ -144,7 +146,7 @@
 {/snippet}
 
 <section class="preview-section details-panel">
-  {#if !uses.public || data.type === "free_text" || (uses.exam && (data.type === "single" || data.type === "multiple"))}
+  {#if !uses.public || data.type === "free_text" || data.type === "labels" || (uses.exam && (data.type === "single" || data.type === "multiple"))}
   <div class="form-grid">
     {#if !uses.public}
       <label class="field">
@@ -163,6 +165,9 @@
           onchange={(e) => save({ lines: e.currentTarget.value ? Number(e.currentTarget.value) : null })} /></label>
       <label class="check-line"><input type="checkbox" checked={data.half_points === true}
         onchange={(e) => save({ half_points: e.currentTarget.checked })} />{t("edit.halfPoints")}{@render heritage("half_points")}</label>
+    {:else if data.type === "labels"}
+      <label class="check-line" title={t("edit.halfPointsLabelsHint")}><input type="checkbox" checked={data.half_points === true}
+        onchange={(e) => save({ half_points: e.currentTarget.checked })} />{t("edit.halfPointsLabels")}{@render heritage("half_points")}</label>
     {:else if uses.exam && (data.type === "single" || data.type === "multiple")}
       <label class="check-line" title={t("edit.keepOrderHint")}><input type="checkbox" checked={data.keep_order === true}
         onchange={(e) => save({ keep_order: e.currentTarget.checked || null })} />{t("edit.keepOrder")}</label>
@@ -206,7 +211,7 @@
         onchange={(e) => save({ misconception: e.currentTarget.value.trim() })} /></label>
   </div>
 
-  {#if llmReady()}
+  {#if llmReady() && data.type !== "labels"}
     <div class="details-assist">
       <button type="button" class="btn ghost btn-small" onclick={reviewQuestion}
         disabled={Boolean(asking) || Object.values(own.stem ?? {}).every((s) => !String(s ?? "").trim())}

@@ -303,7 +303,8 @@ def test_concept_overview_summarises_the_questions(pool, tmp_path):
     overview = {c["id"]: c for c in Api().concept_overview(str(module.root))["data"]}
     colours = overview["colours"]
     assert colours["name"] == "Colours of Things" and colours["questions"] == 2
-    assert colours["levels"]["understand"] == 2 and colours["types"] == {"single": 1, "multiple": 1, "free_text": 0}
+    assert colours["levels"]["understand"] == 2 and colours["types"] == {"single": 1, "multiple": 1, "free_text": 0,
+                                                                          "labels": 0}
     assert (colours["practice"], colours["exam"], colours["without_variant"]) == (1, 1, 0)
     assert overview["shapes"]["questions"] == 0
 

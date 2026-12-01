@@ -136,6 +136,15 @@
                 <td>{#each a.flags as f}<span class="tag warn">{t(`results.flag.${f}`)}</span>{/each}</td>
                 <td><input type="checkbox" checked={a.struck} aria-label={t("results.strikeTitle", { n: a.number })} onchange={(e) => { e.currentTarget.checked = a.struck; strike(a); }} /></td>
               </tr>
+              <!-- a labelling question: how well each marker went, to see which term was hard -->
+              {#each a.labels ?? [] as label (label.id)}
+                <tr class="label-row" class:struck={a.struck}>
+                  <td></td>
+                  <td class="muted">{t("results.marker", { id: label.id })}</td>
+                  <td class="n">{label.rate === null ? "–" : `${Math.round(label.rate * 100)} %`}</td>
+                  <td></td><td></td><td></td>
+                </tr>
+              {/each}
             {/each}
           </tbody>
         </table>
