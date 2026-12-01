@@ -114,6 +114,7 @@ class Exam:
     shuffle: str = "none"
     seed: int = 0  # fixes the shuffled orders, so that printing again gives the same booklets
     spares: int = 0  # anonymous booklets printed in addition to the personalised ones
+    anonymous: bool = False  # booklets without names even with a participant list; names come by the student number
     scoring: str = "all"  # fixed beforehand with the points, as § 5 (3) c AT asks for the weights
     frozen: Frozen | None = None
 
@@ -148,6 +149,7 @@ class Exam:
             shuffle=str(raw.get("shuffle")) if raw.get("shuffle") in SHUFFLE_MODES else "none",
             seed=int(raw.get("seed", 0)),
             spares=int(raw.get("spares", 0)),
+            anonymous=bool(raw.get("anonymous", False)),
             scoring=str(raw.get("scoring")) if raw.get("scoring") in SCORING_MODES else "all",
             frozen=_frozen(raw.get("frozen")),
         )
@@ -207,6 +209,7 @@ class Exam:
             "shuffle": "" if self.shuffle == "none" else self.shuffle,
             "seed": self.seed,
             "spares": self.spares,
+            "anonymous": self.anonymous,
             "scoring": "" if self.scoring == "all" else self.scoring,
             "blueprint": [row.to_toml() for row in self.blueprint],
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in self.questions],

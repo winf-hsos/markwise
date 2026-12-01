@@ -69,8 +69,9 @@ WORDS = {
         "single": "Genau eine Antwort ist richtig.", "multiple": "Eine oder mehrere Antworten sind richtig.",
         "sheet_note": "Kreuzen Sie Ihre Antworten auf dem Antwortbogen an. Nur der Antwortbogen wird bewertet.",
         "inline_note": "Kreuzen Sie Ihre Antworten direkt unter den Fragen an. Bitte trennen Sie keine Seiten heraus.",
-        "student_note": "Tragen Sie Ihre Matrikelnummer oben in die Felder ein und kreuzen Sie darunter in jeder "
-                        "Spalte die passende Ziffer an.",
+        "student_note": "Tragen Sie Ihre Matrikelnummer oben in die Felder ein, ganz links beginnend, und kreuzen "
+                        "Sie darunter in jeder Spalte die passende Ziffer an. Ist Ihre Nummer kürzer, bleiben die "
+                        "Spalten rechts leer.",
         "answers": "Antworten", "free_text_here": "Antwort zu Aufgabe {n} im Antwortbogen.",
         "examiners_only": "Nur für Prüfende", "key": "Lösungsschlüssel", "correct": "richtig",
         "expected": "Erwartete Antwort", "marking": "Hinweise zur Bewertung", "not_scanned": "wird nicht gescannt",
@@ -90,8 +91,9 @@ WORDS = {
         "single": "Exactly one answer is correct.", "multiple": "One or more answers are correct.",
         "sheet_note": "Tick your answers on the answer sheet. Only the answer sheet is marked.",
         "inline_note": "Tick your answers right below the questions. Please do not tear out any pages.",
-        "student_note": "Write your student number into the fields at the top and tick the matching digit in each "
-                        "column below.",
+        "student_note": "Write your student number into the fields at the top, starting at the far left, and tick "
+                        "the matching digit in each column below. If your number is shorter, leave the columns on the "
+                        "right empty.",
         "answers": "Answers", "free_text_here": "Answer question {n} on the answer sheet.",
         "examiners_only": "Examiners only", "key": "Answer key", "correct": "correct",
         "expected": "Expected answer", "marking": "Marking notes", "not_scanned": "not scanned",
@@ -510,8 +512,9 @@ class BookletPlan:
 
 
 def plan_booklets(exam: Exam, count: int = 1) -> list[BookletPlan]:
-    """One booklet per participant of the exam's list, then its spares; without a list, `count` anonymous ones."""
-    people = participant_list.load(exam)
+    """One booklet per participant of the exam's list, then its spares; without a list, or when the exam asks for
+    anonymous booklets, `count` anonymous ones."""
+    people = [] if exam.anonymous else participant_list.load(exam)
     if people:
         numbers: list[tuple[int, participant_list.Participant | None]] = [(p.booklet, p) for p in people]
         first_spare = max(p.booklet for p in people) + 1
@@ -681,7 +684,8 @@ def _answer_sheet(items: list[Item], words: dict, cover_space: str) -> str:
 def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> Printed:
     """Typeset the exam into its print folder: question booklet and answer sheet, or the booklet with the boxes
     below the questions; the answer key; and `layout.json` for reading the scans. With a participant list, one
-    booklet per participant and the exam's spares; otherwise `booklets` anonymous ones."""
+    booklet per participant and the exam's spares; otherwise, or when the exam is set to anonymous booklets,
+    `booklets` anonymous ones, whose names come from the list by the student number when the scans are read."""
     module = module or Module.around(exam.root)
     items = items_of(exam, module)
     lang = exam.language if exam.language in WORDS else "de"

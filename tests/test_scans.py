@@ -50,9 +50,9 @@ def write_pdf(images, path):
     return path
 
 
-def filled_in(exam: Exam, mark):
+def filled_in(exam: Exam, mark, booklets: int = 2):
     """The printed booklets as page images, with `mark(img, layout, box, info, page)` applied to every box."""
-    printed = booklet.print_exam(exam, booklets=2)
+    printed = booklet.print_exam(exam, booklets=booklets)
     lf = printed.folder / booklet.LAYOUT_FILE
     data = json.loads(lf.read_text(encoding="utf-8"))
     pdf = next(p for p in printed.files if p.name in ("Exam booklet with answers.pdf", "Klausurheft mit Antworten.pdf"))
@@ -80,7 +80,11 @@ def a_everywhere(img, layout, box, info, page):
 def test_booklets_come_back_by_the_options_of_the_exam_whatever_the_shuffled_letters(shuffled, tmp_path):
     images, layout = filled_in(shuffled, a_everywhere)
     result = scans.read_scan(shuffled, write_pdf(images, tmp_path / "scan.pdf"))
-    assert result["open"] == 0 and result["problems"] == []
+    assert result["problems"] == []
+    # the spare booklet's number is not on the list: a person confirms it
+    assert [(c["key"], c["reason"], c["reading"]) for c in result["cases"]] == [("004/student", "not_listed", "1234567")]
+    result = scans.decide(shuffled, "004/student", "1234567")
+    assert result["open"] == 0
     assert (scans.folder_of(shuffled) / "scan.pdf").exists()  # the scan is kept in the exam
     places = {(q.pool, q.id): n for n, q in enumerate(shuffled.questions, 1)}
     booklets = {b["booklet"]: b for b in result["booklets"]}
@@ -107,7 +111,7 @@ def test_a_doubtful_box_waits_for_a_decision_which_is_logged(shuffled, tmp_path)
 
     images, layout = filled_in(shuffled, mark)
     result = scans.read_scan(shuffled, write_pdf(images, tmp_path / "scan.pdf"))
-    assert result["open"] == 1
+    assert result["open"] == 2  # and the spare's number, which is not on the list
     case = result["cases"][0]
     assert (case["key"], case["kind"], case["reason"]) == ("001/q2b", "box", "filled")
     assert (scans.folder_of(shuffled) / case["crop"]).exists()
@@ -116,7 +120,7 @@ def test_a_doubtful_box_waits_for_a_decision_which_is_logged(shuffled, tmp_path)
 
     result = scans.decide(shuffled, "001/q2b", "ticked", by="Erika Beispiel")
     one = next(b for b in result["booklets"] if b["booklet"] == "001")
-    assert result["open"] == 0 and len(one["answers"][case["exam_question"]]) == 2
+    assert result["open"] == 1 and len(one["answers"][case["exam_question"]]) == 2
     assert result["cases"][0]["decided"]["by"] == "Erika Beispiel"
     log = (scans.folder_of(shuffled) / scans.LOG).read_text(encoding="utf-8").splitlines()
     assert json.loads(log[-1])["decision"] == {"state": "ticked"}
@@ -140,6 +144,44 @@ def test_missing_twice_scanned_and_unknown_pages_are_listed(shuffled, tmp_path):
     assert refused.value.code == "scan_known"
     result = scans.remove_scan(shuffled, "second.pdf")
     assert [p["code"] for p in result["problems"]] == ["booklet_incomplete"]
+
+
+def test_anonymous_booklets_with_a_list_get_their_names_by_the_student_number(shuffled, tmp_path):
+    shuffled.anonymous = True
+    shuffled.save()
+    numbers = {"001": "1000002", "002": "1000009", "003": "1000002"}  # 002 is not listed, 003 repeats 001
+
+    def mark(img, layout, box, info, page):
+        number = numbers[info["booklet"]]
+        if box.kind == "student" and box.digit == int(number[box.digit_position]):
+            tick(img, layout, box)
+
+    images, layout = filled_in(shuffled, mark, booklets=3)
+    assert [b["personal"] for b in layout["booklets"]] == [False, False, False]  # no names, despite the list
+    result = scans.read_scan(shuffled, write_pdf(images, tmp_path / "scan.pdf"))
+    assert {c["key"]: (c["reason"], c["reading"]) for c in result["cases"]} == {
+        "001/student": ("twice", "1000002"), "002/student": ("not_listed", "1000009"),
+        "003/student": ("twice", "1000002")}
+    for key, number in (("001/student", "1000002"), ("002/student", "1000003"), ("003/student", "1000001")):
+        result = scans.decide(shuffled, key, number)
+    assert result["open"] == 0
+    assert {b["booklet"]: b["name"] for b in result["booklets"]} == {"001": "Cem Meyer", "002": "Ida Zett",
+                                                                      "003": "Bo Ahrens"}
+
+
+def test_a_shorter_student_number_leaves_columns_empty(exam, tmp_path):
+    def mark(img, layout, box, info, page):
+        if box.kind == "student":
+            number = {"001": "654321", "002": "12"}.get(info["booklet"], "1234567")
+            if box.digit_position < len(number) and box.digit == int(number[box.digit_position]):
+                tick(img, layout, box)
+
+    images, _ = filled_in(exam, mark)
+    scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    result = scans.summary(exam)
+    got = {b["booklet"]: b["student_number"] for b in result["booklets"]}
+    assert got["001"] == "654321"  # six digits from the left, the last column empty
+    assert got["002"] is None and [c["reading"] for c in result["cases"] if c["kind"] == "student"] == ["12?"]
 
 
 def test_an_unclear_student_number_and_point_strip_are_cases(exam, tmp_path):
@@ -206,10 +248,10 @@ def test_the_interface_reads_decides_and_shows_only_crops_of_the_exam(shuffled, 
     images, _ = filled_in(shuffled, mark)
     api = Api()
     result = api.read_scans(str(shuffled.root), [str(write_pdf(images, tmp_path / "scan.pdf"))])["data"]
-    assert result["open"] == 1 and api.scan_progress()["data"] is None
+    assert result["open"] == 2 and api.scan_progress()["data"] is None
     case = result["cases"][0]
     assert api.scan_crop(str(shuffled.root), case["crop"])["data"].startswith("data:image/png;base64,")
     assert api.scan_crop(str(shuffled.root), "readings.json")["code"] == "file_missing"
     assert api.scan_crop(str(shuffled.root), "../exam.toml")["code"] == "file_missing"
-    assert api.decide_case(str(shuffled.root), case["key"], "empty")["data"]["open"] == 0
+    assert api.decide_case(str(shuffled.root), case["key"], "empty")["data"]["open"] == 1
     assert api.read_scans(str(shuffled.root), [str(tmp_path / "scan.pdf")])["code"] == "scan_known"

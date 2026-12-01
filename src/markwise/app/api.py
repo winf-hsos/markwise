@@ -572,7 +572,7 @@ class Api:
                   if exam.frozen else None)
         people = participants.load(exam)
         return {**self._exam_entry(exam), "examiners": exam.examiners, "entries": entries,
-                "duration": exam.duration, "shuffle": exam.shuffle, "scoring": exam.scoring, "spares": exam.spares, "blueprint": blueprint,
+                "duration": exam.duration, "shuffle": exam.shuffle, "scoring": exam.scoring, "spares": exam.spares, "anonymous": exam.anonymous, "blueprint": blueprint,
                 "frozen": frozen, "participants": len(people),
                 "participants_file": str(participants.file_of(exam)) if people else "",
                 "findings": [f.to_dict() for f in exam.check(module)], "printed": booklet.printed_files(exam)}
@@ -618,6 +618,8 @@ class Api:
             exam.scoring = fields["scoring"]
         if "spares" in fields:
             exam.spares = max(0, int(fields["spares"] or 0))
+        if "anonymous" in fields:
+            exam.anonymous = bool(fields["anonymous"])
         if "blueprint" in fields:
             rows = []
             for row in fields["blueprint"]:

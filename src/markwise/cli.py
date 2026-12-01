@@ -610,8 +610,12 @@ def cmd_exam_participants(args) -> int:
 def cmd_exam_print(args) -> int:
     from .booklet import BookletError, print_exam
     from .exam import Exam
+    exam = Exam.open(args.exam)
+    if args.anonymous is not None and args.anonymous != exam.anonymous:
+        exam.anonymous = args.anonymous
+        exam.save()
     try:
-        printed = print_exam(Exam.open(args.exam), booklets=args.booklets)
+        printed = print_exam(exam, booklets=args.booklets)
     except BookletError as exc:
         raise ValueError(str(exc)) from None
     if args.json:
@@ -972,7 +976,14 @@ def build_parser() -> argparse.ArgumentParser:
                         help="typeset the booklets, the answer sheet and the answer key as PDF into the exam folder")
     p.add_argument("exam")
     p.add_argument("--booklets", type=int, default=1,
-                   help="without a participant list: how many anonymous booklets, each with its own number (default: 1)")
+                   help="without a participant list, or with --anonymous: how many anonymous booklets, each with its "
+                        "own number (default: 1)")
+    named = p.add_mutually_exclusive_group()
+    named.add_argument("--anonymous", dest="anonymous", action="store_true", default=None,
+                       help="anonymous booklets even with a participant list; the names come from the list by the "
+                            "student number ticked (remembered for the exam)")
+    named.add_argument("--named", dest="anonymous", action="store_false",
+                       help="one booklet with name per participant again")
     p.set_defaults(func=cmd_exam_print)
     p = exam.add_parser("scan", parents=[common],
                         help="read scanned booklets (PDF from the copier) into the exam; without files, show the state")

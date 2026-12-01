@@ -303,7 +303,13 @@ def _read_boxes(dark: np.ndarray, layout: Layout, t: Thresholds) -> list[BoxRead
     return readings
 
 
+MIN_STUDENT_DIGITS = 5  # a shorter number is more likely a slip than a real student number
+
+
 def _student_number(readings: list[BoxReading], layout: Layout, problems: list[Problem]) -> str | None:
+    """The ticked student number. Student numbers differ in length, so columns left empty at either end of the grid
+    are not part of the number (the cover asks to start at the left); an empty or unclear column between ticked ones
+    is a '?', and so is a number shorter than MIN_STUDENT_DIGITS, which then goes to a person."""
     digits = layout.params.student_digits
     columns: dict[int, list[BoxReading]] = defaultdict(list)
     for b in readings:
@@ -314,8 +320,9 @@ def _student_number(readings: list[BoxReading], layout: Layout, problems: list[P
     if all(b.state == EMPTY for col in columns.values() for b in col):
         problems.append(Problem("student_number_empty", "Keine Matrikelnummer angekreuzt."))
         return None
+    marked = [pos for pos in range(digits) if any(b.state != EMPTY for b in columns[pos])]
     result, unclear = [], []
-    for pos in range(digits):
+    for pos in range(marked[0], marked[-1] + 1):
         col = columns[pos]
         ticked = [b.digit for b in col if b.state == TICKED]
         doubtful = [b for b in col if b.state == DOUBTFUL]
@@ -324,6 +331,9 @@ def _student_number(readings: list[BoxReading], layout: Layout, problems: list[P
         else:
             result.append("?")
             unclear.append(pos + 1)
+    if len(result) < MIN_STUDENT_DIGITS:
+        problems.append(Problem("student_number_short", f"Matrikelnummer mit nur {len(result)} Stellen."))
+        return "".join(result) + "?"
     if unclear:
         where = ", ".join(str(p) for p in unclear)
         problems.append(

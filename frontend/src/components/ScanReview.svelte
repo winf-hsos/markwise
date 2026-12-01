@@ -131,6 +131,7 @@
 
   function caseWhy(c) {
     if (c.kind === "box") return t(`scans.reason.${c.reason}`);
+    if (c.kind === "student" && c.reason) return t(`scans.reason.${c.reason}`, { reading: c.reading });
     if (c.kind === "student") return c.reading ? t("scans.studentRead", { reading: c.reading }) : t("scans.studentNone");
     return c.reading ? t("scans.pointsRead", { reading: c.reading.replace(/,/g, ", ") }) : t("scans.pointsNone");
   }

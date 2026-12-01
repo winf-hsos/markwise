@@ -152,7 +152,7 @@ def _page_record(result: PageResult, source: str, booklet_info: dict | None, cro
         "page": int(qr["page"]) if qr.get("page", "").isdigit() else None,
         "variant": int(qr["var"]) if qr.get("var", "").lstrip("-").isdigit() else None,
         "problems": [{"code": p.code, "message": p.message} for p in result.problems if p.code != "student_number_empty"
-                     and p.code != "student_number_unclear"],
+                     and p.code not in ("student_number_unclear", "student_number_short")],
         "student_number": result.student_number,
         "boxes": {b.id: {"kind": b.kind, "state": b.state, "reason": b.reason, "fill": b.fill_ratio,
                          "question": b.question, "option": b.option, "digit_position": b.digit_position,
@@ -283,6 +283,35 @@ class Booklet:
     missing_pages: list[int] = field(default_factory=list)
 
 
+def _match_listed(result: list[Booklet], cases: list[Case], listed: list, student_page: dict[str, dict],
+                  decided: dict) -> None:
+    """Names for the booklets without one printed, from the participant list by the student number ticked. A number
+    that is not on the list, or that another booklet carries as well, goes to a person as a doubtful case, who
+    confirms or corrects it; a number a person has decided counts as it is."""
+    by_number = {p.student_number: p for p in listed}
+    carried: dict[str, int] = {}
+    for b in result:
+        if b.student_number:
+            carried[b.student_number] = carried.get(b.student_number, 0) + 1
+    for b in result:
+        if b.personal:
+            continue
+        key = f"{b.booklet}/student"
+        case = next((c for c in cases if c.key == key), None)
+        if case is None and b.student_number and b.booklet in student_page:
+            reason = ("not_listed" if b.student_number not in by_number
+                      else "twice" if carried[b.student_number] > 1 else None)
+            if reason:
+                made = decided.get(key)
+                rec = student_page[b.booklet]
+                cases.append(_case_from(key, "student", rec, reason=reason, reading=b.student_number,
+                                        crop=rec["crops"].get("student"), decided=made))
+                b.student_number = made["value"] if made else None
+        person = by_number.get(b.student_number or "")
+        if person:
+            b.name = person.name or person.last_name
+
+
 def _case_from(key: str, kind: str, rec: dict, **kw) -> Case:
     return Case(key=key, kind=kind, booklet=rec["booklet"], page=rec["page"], **kw)
 
@@ -295,7 +324,9 @@ def summary(exam: Exam) -> dict:
     booklets_info = {b["booklet"]: b for b in layout.get("booklets", [])}
     code = layout.get("exam")
     exam_ids = [(q.pool, q.id) for q in exam.questions]
-    people = {f"{p.booklet:03d}": p for p in participant_list.load(exam)}
+    listed = participant_list.load(exam)
+    people = {f"{p.booklet:03d}": p for p in listed}
+    student_page: dict[str, dict] = {}  # the page an anonymous booklet's student number was read from
     problems: list[dict] = []
     seen: dict[tuple[str, int], dict] = {}
     for rec in data["pages"]:
@@ -361,6 +392,7 @@ def summary(exam: Exam) -> dict:
                 elif box["kind"] == "points":
                     strips.setdefault(box["question"], {"rec": rec, "boxes": {}})["boxes"][box["option"]] = box["state"]
             if rec.get("student_number") is not None and not info["personal"]:
+                student_page[bk] = rec
                 b.student_number = rec["student_number"]
                 if "?" in rec["student_number"] or not rec["student_number"]:
                     key = f"{bk}/student"
@@ -388,8 +420,12 @@ def summary(exam: Exam) -> dict:
                                     reading=",".join(sorted(ticked)) or "", crop=strip["rec"]["crops"].get(f"points:{number}"),
                                     decided=made))
             b.points[target] = float(made["value"]) if made else None
-        b.open = sum(1 for c in cases if c.booklet == bk and c.decided is None)
         result.append(b)
+
+    if listed:
+        _match_listed(result, cases, listed, student_page, decided)
+    for b in result:
+        b.open = sum(1 for c in cases if c.booklet == b.booklet and c.decided is None)
 
     unread = [{"booklet": bk, "personal": info["personal"]} for bk, info in booklets_info.items() if bk not in by_booklet]
     return {
