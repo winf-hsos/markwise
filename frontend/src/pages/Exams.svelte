@@ -902,6 +902,11 @@
             onchange={(e) => saveSetting("shuffle", e.currentTarget.value, e.currentTarget)}>
             {#each ["none", "groups", "individual", "options"] as mode}<option value={mode}>{t(`exams.shuffle.${mode}`)}</option>{/each}
           </select></label>
+        <label class="field" data-tour="exam-scoring"><span>{t("exams.scoring")}</span>
+          <select class="select" value={current.scoring ?? "all"} disabled={locked} title={t(`exams.scoring.${current.scoring ?? "all"}Hint`)}
+            onchange={(e) => saveSetting("scoring", e.currentTarget.value, e.currentTarget)}>
+            {#each ["all", "partial"] as mode}<option value={mode}>{t(`exams.scoring.${mode}`)}</option>{/each}
+          </select></label>
         <div class="field" data-tour="exam-participants">
           <span>{t("exams.participants")}</span>
           <button type="button" class="btn" title={t("participants.lead")} onclick={() => (participantsOpen = true)}>

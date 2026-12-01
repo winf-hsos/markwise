@@ -1,0 +1,138 @@
+"""Grading by § 5 (3) AT, with invented exams and machine-made ticks only."""
+
+from __future__ import annotations
+
+import pytest
+from openpyxl import load_workbook
+
+from markwise import grading, scans
+from markwise.grading import Question, grade_of, score
+
+from test_booklet import exam, shuffled  # noqa: F401 (fixtures)
+from test_scans import filled_in, tick, write_pdf
+
+
+def test_the_grade_steps_of_letter_f():
+    # pass mark 40 of 100: 60 points above it can be reached
+    assert grade_of(39.9, 40, 100) == (5.0, None)
+    assert grade_of(40, 40, 100)[0] == 4.0
+    assert grade_of(40 + 0.12 * 60, 40, 100)[0] == 3.7
+    assert grade_of(40 + 0.50 * 60, 40, 100)[0] == 2.3
+    assert grade_of(40 + 0.849 * 60, 40, 100)[0] == 1.3
+    assert grade_of(40 + 0.85 * 60, 40, 100)[0] == 1.0
+    assert grade_of(100, 40, 100) == (1.0, 100.0)
+
+
+def test_choice_questions_score_all_or_nothing_or_partly_never_below_zero():
+    single = Question(1, "p", "s", "single", 2, ["a"], list("abcd"))
+    multiple = Question(2, "p", "m", "multiple", 3, ["a", "c"], list("abcd"))
+    assert score(single, ["a"], "partial") == 2 and score(single, ["a", "b"], "partial") == 0
+    assert score(single, [], "all") == 0
+    assert score(multiple, ["a", "c"], "all") == 3 and score(multiple, ["a"], "all") == 0
+    assert score(multiple, ["a"], "partial") == 1.5
+    assert score(multiple, ["a", "c", "d"], "partial") == 1.5  # a wrong tick takes back a right one
+    assert score(multiple, ["b", "d"], "partial") == 0  # but never below zero
+    assert score(multiple, list("abcd"), "partial") == 0
+    assert score(multiple, [], "partial") == 0
+
+
+def _answering(layout_data, right: dict[str, int]):
+    """Tick the correct option (id "a" in the pool) of the first `right[booklet]` questions, a wrong one after."""
+    def mark(img, layout, box, info, page):
+        if box.kind != "answer":
+            return
+        printed = layout_data["variants"][str(info["variant"])]["questions"][box.question - 1]
+        option = printed["options"][box.option]
+        place = next(n for n, q in enumerate(EXAM_IDS, 1) if q == printed["id"])
+        wanted = "a" if place <= right[info["booklet"]] else "b"
+        if option == wanted:
+            tick(img, layout, box)
+    return mark
+
+
+EXAM_IDS: list[str] = []
+
+
+def _read(exam, right, tmp_path):
+    import json
+    from markwise import booklet
+    EXAM_IDS[:] = [q.id for q in exam.questions]
+    booklet.print_exam(exam)
+    data = json.loads((exam.root / "Druck" / booklet.LAYOUT_FILE).read_text(encoding="utf-8"))
+    images, _ = filled_in(exam, _answering(data, right))
+    return scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+
+
+@pytest.fixture
+def graded(shuffled, tmp_path):
+    """Six questions of equal points; booklets 001 to 004 answer 6, 4, 2 and 0 of them correctly."""
+    for q in shuffled.questions:
+        q.points = 1
+    shuffled.save()
+    _read(shuffled, {"001": 6, "002": 4, "003": 2, "004": 0}, tmp_path)
+    return shuffled
+
+
+def test_pass_mark_and_grades_follow_letters_e_and_f(graded):
+    result = grading.grade(graded)
+    rows = {r["booklet"]: r for r in result["rows"]}
+    assert [rows[b]["points"] for b in ("001", "002", "003", "004")] == [6, 4, 2, 0]
+    # mean 3, so 80 % of the mean (2.4) is below 60 % of the maximum (3.6) and becomes the pass mark
+    assert (result["maximum"], result["mean"], result["pass_mark"]) == (6, 3, 2.4)
+    assert [rows[b]["grade"] for b in ("001", "002", "003", "004")] == [1.0, 2.7, 5.0, 5.0]
+    assert result["passed"] == 2
+    assert rows["001"]["name"] and rows["004"]["student_number"] == ""  # the spare booklet ticked no number
+    assert not result["final"] and result["pending"]["no_number"] == 1 and result["pending"]["open_cases"] == 1
+    scans.decide(graded, "004/student", "1000009")
+    assert grading.grade(graded)["final"]
+
+
+def test_a_struck_question_never_leaves_anyone_worse_off(graded):
+    result = grading.strike(graded, 1, True, by="Erika Beispiel")
+    rows = {r["booklet"]: r for r in result["rows"]}
+    # without question 1: 5, 3, 1, 0 of 5 points, mean 2.25, pass mark 1.8; 002 would drop from 2.7 to 3.0
+    assert (result["maximum"], result["pass_mark"], result["struck"]) == (5, 1.8, [1])
+    assert rows["002"]["grade"] == 2.7 and rows["002"]["protected"]
+    assert rows["001"]["grade"] == 1.0 and not rows["001"]["protected"]
+    assert next(a for a in result["analysis"] if a["number"] == 1)["struck"]
+    assert grading.strike(graded, 1, False)["struck"] == []
+    with pytest.raises(grading.GradingError):
+        grading.strike(graded, 7, True)
+
+
+def test_the_results_go_into_a_workbook_in_the_exam_folder(graded):
+    path = grading.write_results(graded)
+    assert path == graded.root / "Ergebnisse.xlsx"
+    book = load_workbook(path)
+    assert book.sheetnames == ["Noten", "Aufgabenanalyse", "Überblick"]
+    grades = list(book["Noten"].values)
+    assert grades[0][:7] == ("Heft", "Matrikelnummer", "Name", "Punkte", "Maximum", "Prozent", "Note")
+    assert sorted(row[6] for row in grades[1:]) == [1.0, 2.7, 5.0, 5.0]
+    analysis = list(book["Aufgabenanalyse"].values)
+    assert len(analysis) == 7 and "Name" not in analysis[0]  # no personal data in the item analysis
+
+
+def test_free_text_counts_the_points_ticked_in_its_strip(exam, tmp_path):
+    from test_scans import a_everywhere
+    images, _ = filled_in(exam, a_everywhere)
+    scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    result = grading.grade(exam)
+    assert [r["scores"][2] for r in result["rows"]] == [1.0, 1.0]  # one of two points ticked in each booklet
+    assert result["pending"] == {"open_cases": 0, "incomplete": 0, "unmarked": 0, "no_number": 0}
+
+
+def test_command_line_and_interface_grade_strike_and_write(graded, capsys):
+    import json
+
+    from markwise import cli
+    from markwise.app.api import Api
+    assert cli.main(["exam", "grade", str(graded.root)]) == 0
+    out = capsys.readouterr().out
+    assert "PROVISIONAL" in out and "pass mark 2.4" in out and "passed 2" in out
+    assert cli.main(["exam", "grade", str(graded.root), "--strike", "1", "--write", "--json"]) == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["struck"] == [1] and answer["file"].endswith("Ergebnisse.xlsx")
+    api = Api()
+    assert api.strike_question(str(graded.root), 1, False)["data"]["struck"] == []
+    assert api.grade_exam(str(graded.root))["data"]["pass_mark"] == 2.4
+    assert api.strike_question(str(graded.root), 9, True)["code"] == "grading_question_unknown"

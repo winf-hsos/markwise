@@ -1,8 +1,9 @@
 <script>
   import { onDestroy, tick } from "svelte";
+  import ExamResults from "./ExamResults.svelte";
   import Icon from "./Icon.svelte";
   import { call } from "../lib/api.js";
-  import { errorText, t } from "../lib/i18n.svelte.js";
+  import { errorText, t, tn } from "../lib/i18n.svelte.js";
   import { app, showToast } from "../lib/state.svelte.js";
 
   // The exam's scans: read the PDFs from the copier, decide the doubtful cases one by one with the keyboard, and see
@@ -15,6 +16,7 @@
   let progress = $state(null);
   let path = $state("");
   let showDecided = $state(false);
+  let tab = $state("cases"); // the doubtful cases, or the results worked out from the scans
   let index = $state(0);
   let crops = $state({});
   let entry = $state("");
@@ -105,7 +107,7 @@
   }
 
   function keys(event) {
-    if (!current || reading || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (tab !== "cases" || !current || reading || event.ctrlKey || event.altKey || event.metaKey) return;
     const typing = event.target.closest?.("input, textarea, select");
     if (event.key === "ArrowRight" || (event.key === "Enter" && !typing && current.decided)) { move(1); event.preventDefault(); return; }
     if (event.key === "ArrowLeft") { move(-1); event.preventDefault(); return; }
@@ -193,9 +195,18 @@
       <span class:warn-text={summary.open > 0}><b>{summary.open}</b> {t("scans.open")}</span>
       {#if summary.problems.length}<span class="tag red">{t("scans.problems", { n: summary.problems.length })}</span>{/if}
       <span class="spacer"></span>
-      <label class="check-line"><input type="checkbox" bind:checked={showDecided} onchange={() => (index = 0)} />{t("scans.showDecided")}</label>
+      {#if tab === "cases"}
+        <label class="check-line"><input type="checkbox" bind:checked={showDecided} onchange={() => (index = 0)} />{t("scans.showDecided")}</label>
+      {/if}
+      <div class="seg" role="group">
+        <button type="button" class:on={tab === "cases"} onclick={() => (tab = "cases")}>{t("scans.cases")}</button>
+        <button type="button" class:on={tab === "results"} onclick={() => (tab = "results")}>{t("results.title")}</button>
+      </div>
     </div>
 
+    {#if tab === "results"}
+      <ExamResults {exam} version={summary} />
+    {:else}
     <div class="scan-split">
       <section class="scan-case" aria-label={t("scans.cases")}>
         {#if current}
@@ -258,7 +269,7 @@
           </tbody>
         </table>
         {#if summary.unread.length}
-          <p class="hint">{t("scans.unread", { n: summary.unread.length, list: summary.unread.map((u) => u.booklet).join(", ") })}</p>
+          <p class="hint">{tn("scans.unread", summary.unread.length, { list: summary.unread.map((u) => u.booklet).join(", ") })}</p>
         {/if}
         <h3 class="pane-title">{t("scans.sources")}</h3>
         <ul class="scan-sources">
@@ -269,5 +280,6 @@
         </ul>
       </aside>
     </div>
+    {/if}
   {/if}
 </div>

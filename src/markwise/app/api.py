@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .. import __version__, assist, booklet, catalog, editing, lifecycle, participants, scans, settings as user_settings
 from ..draw import blueprint_counts, draw, redraw
-from ..exam import ANSWER_MODES, SHUFFLE_MODES, BlueprintRow, Exam, ExamQuestion, ExamSection, exams_of
+from ..exam import ANSWER_MODES, SCORING_MODES, SHUFFLE_MODES, BlueprintRow, Exam, ExamQuestion, ExamSection, exams_of
 from ..freeze import FreezeError, freeze, unfreeze
 from ..importer import import_pool
 from ..module import EXAM_PATHS, MODULE_FILE, Module
@@ -572,7 +572,7 @@ class Api:
                   if exam.frozen else None)
         people = participants.load(exam)
         return {**self._exam_entry(exam), "examiners": exam.examiners, "entries": entries,
-                "duration": exam.duration, "shuffle": exam.shuffle, "spares": exam.spares, "blueprint": blueprint,
+                "duration": exam.duration, "shuffle": exam.shuffle, "scoring": exam.scoring, "spares": exam.spares, "blueprint": blueprint,
                 "frozen": frozen, "participants": len(people),
                 "participants_file": str(participants.file_of(exam)) if people else "",
                 "findings": [f.to_dict() for f in exam.check(module)], "printed": booklet.printed_files(exam)}
@@ -587,9 +587,9 @@ class Api:
         sections as {section, title, note} where they start."""
         exam = Exam.open(exam_path)
         module = Module.around(exam.root)
-        # Freezing fixes the questions, their points and order, the examiners and the shuffling; how the answers
-        # are given and how many spare booklets are printed stay open until printing.
-        fixed = {"title", "date", "language", "examiners", "entries", "duration", "shuffle", "blueprint"}
+        # Freezing fixes the questions, their points and order, how they score, the examiners and the shuffling;
+        # how the answers are given and how many spare booklets are printed stay open until printing.
+        fixed = {"title", "date", "language", "examiners", "entries", "duration", "shuffle", "blueprint", "scoring"}
         if exam.frozen and fixed & set(fields):
             raise Refusal("exam_frozen", f"{exam.title} is frozen; unfreeze it to change it")
         if "title" in fields or "date" in fields:
@@ -614,6 +614,8 @@ class Api:
             exam.duration = max(0, int(fields["duration"] or 0))
         if fields.get("shuffle") in SHUFFLE_MODES:
             exam.shuffle = fields["shuffle"]
+        if fields.get("scoring") in SCORING_MODES:
+            exam.scoring = fields["scoring"]
         if "spares" in fields:
             exam.spares = max(0, int(fields["spares"] or 0))
         if "blueprint" in fields:
@@ -836,3 +838,34 @@ class Api:
             raise Refusal("file_missing", "no scan has been read yet", path=folder)
         if sys.platform == "win32":
             os.startfile(folder)  # noqa: S606 (the exam's own scan folder)
+
+    # --- grading -------------------------------------------------------------------------
+
+    @staticmethod
+    def _grading(step, *args, **kwargs) -> dict:
+        from .. import grading
+        try:
+            return step(*args, **kwargs)
+        except grading.GradingError as exc:
+            raise Refusal(exc.code, str(exc), **exc.params) from None
+
+    @_answer
+    def grade_exam(self, exam_path: str) -> dict:
+        """Points, pass mark, grades and item analysis from the scans read so far."""
+        from .. import grading
+        return self._grading(grading.grade, Exam.open(exam_path))
+
+    @_answer
+    def strike_question(self, exam_path: str, number: int, on: bool) -> dict:
+        from .. import grading
+        from ..question import default_author
+        return self._grading(grading.strike, Exam.open(exam_path), int(number), bool(on), by=default_author())
+
+    @_answer
+    def write_results(self, exam_path: str) -> str:
+        """The results workbook in the exam folder, opened in Excel."""
+        from .. import grading
+        path = self._grading(grading.write_results, Exam.open(exam_path))
+        if sys.platform == "win32" and self._window is not None:
+            os.startfile(path)  # noqa: S606 (a file Markwise just wrote into the exam folder)
+        return str(path)

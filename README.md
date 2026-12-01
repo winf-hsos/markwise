@@ -263,7 +263,7 @@ Questions are shuffled only within their section, so that Part A stays before Pa
 
 ### Freezing an exam
 
-**Freeze** at the top of an exam copies its questions as they are now, with their figures and the settings of their pools, into the folder `Fragen` of the exam (`Questions` in English), and the exam reads them from there from then on. Questions, points, order, examiners, duration and shuffling are then fixed, as § 5 (3) of the general examination regulations requires for multiple-choice exams, and changes in the pools no longer touch the exam. Only an exam without errors whose questions are all released can be frozen. A frozen exam shows when and by whom it was frozen; answer form, participant list and spare booklets stay open until printing. **Unfreeze** removes the copies again, for an exam that needs a change before it is written.
+**Freeze** at the top of an exam copies its questions as they are now, with their figures and the settings of their pools, into the folder `Fragen` of the exam (`Questions` in English), and the exam reads them from there from then on. Questions, points, order, examiners, duration, shuffling and the scoring of multiple-choice questions are then fixed, as § 5 (3) of the general examination regulations requires for multiple-choice exams, and changes in the pools no longer touch the exam. Only an exam without errors whose questions are all released can be frozen. A frozen exam shows when and by whom it was frozen; answer form, participant list and spare booklets stay open until printing. **Unfreeze** removes the copies again, for an exam that needs a change before it is written.
 
 ### Printing an exam
 
@@ -289,6 +289,20 @@ Markwise then puts every booklet together by the options of the exam, whatever l
 - a point strip of a free-text answer with no box or several boxes ticked: type the points (halves allowed) and Enter.
 
 The arrow keys move between cases, Backspace takes a decision back, and **Show decided** lists the decided cases again. Decisions go into `Scans/decisions.json` with the name of whoever decided, and every decision is also appended to `Scans/decisions.log`; reading further scans leaves them alone. Problems no decision can solve are listed on the right as notes: a page without a readable QR code (skewed, blank, or from somewhere else), a page of another exam or of a booklet that is not in the last print, a page scanned twice (the first one counts), and a booklet with pages missing. The table below shows each booklet read with its person and what is still open, followed by the booklets that were printed but not scanned. Scans, crops and decisions are personal data and stay in the exam folder.
+
+### Grading
+
+**Results** next to the doubtful cases in **Scans** works out points, pass mark and grades from the scans read so far, by § 5 (3) of the general examination regulations (AT):
+
+- A single-choice question scores its points when exactly the correct option is ticked. A question with several correct options scores as the exam's **Multiple choice** setting says: **all or nothing** (the default) gives the points only when the ticks match the correct options exactly; **partial points** gives a share per correct tick and takes a share back per wrong tick, never below zero for the question and never across questions (letter c). The setting is fixed by freezing.
+- A free-text answer scores the points ticked in its strip, or decided as a doubtful case.
+- The **pass mark** is 60 % of the maximum or 80 % of the mean, whichever is lower (letter e). Above it, the grade follows from the share of the points between pass mark and maximum: 85 % or more gives 1.0, then 75 % 1.3, 67 % 1.7, 59 % 2.0, 50 % 2.3, 42 % 2.7, 34 % 3.0, 25 % 3.3, 12 % 3.7 and below that 4.0; below the pass mark 5.0 (letter f).
+
+While doubtful cases are open, pages are missing, booklets have no student number or free-text answers have no points, the result says **provisional** and lists what is still open; printed booklets that have not been read do not count.
+
+The **item analysis** lists every question with its facility (the mean share of its points) and its discrimination (the correlation of the question with the rest of the exam), and marks questions that nearly nobody or nearly everybody solved, that do not discriminate or that discriminate the wrong way. Before the results are settled, both examiners check them (letter d); a question they find faulty is **struck** with the box in the last column. It then counts for nobody, so maximum, pass mark and grades are worked out again, and whoever would end up with a worse grade keeps the grade without the strike. Strikes are kept in `Scans/grading.json` with the name of whoever struck, logged in `Scans/decisions.log`, and can be taken back.
+
+**Results (Excel)** writes `Ergebnisse.xlsx` (`Results.xlsx` in English) into the exam folder, with the grades per booklet, the item analysis and an overview of the figures, and opens it. The workbook holds names and grades and stays in the exam folder. The rules of other examination regulations, or a grade scheme of one's own for exams outside § 5 (3), are not there yet.
 
 ## The four things Markwise works with
 
@@ -534,7 +548,7 @@ Every command accepts `--json` and then answers in JSON instead of text, for scr
 | `markwise exam section <exam> --remove <section>` | remove a section; its questions stay |
 | `markwise exam rename <exam> [--title <title>] [--date <YYYY-MM-DD>]` | give an exam a new title or date; its folder follows |
 | `markwise exam show <exam>` | show an exam with its questions, points and what the check finds |
-| `markwise exam settings <exam> [--duration <min>] [--shuffle none\|groups\|individual\|options] [--spares N] [--examiner <name>]…` | set duration, shuffling, spare booklets and examiners |
+| `markwise exam settings <exam> [--duration <min>] [--shuffle none\|groups\|individual\|options] [--scoring all\|partial] [--spares N] [--examiner <name>]…` | set duration, shuffling, the scoring of questions with several correct options, spare booklets and examiners |
 | `markwise exam blueprint <exam> --concept <id> [--count N] [--level] [--points] [--pool]` / `--clear` | add a row to the blueprint, or clear it |
 | `markwise exam draw <exam> [--allow-other-exams] [--seed N]` | replace the questions by questions drawn by the blueprint; sections stay |
 | `markwise exam redraw <exam> <id>` | swap one question for another of its concept |
@@ -544,6 +558,7 @@ Every command accepts `--json` and then answers in JSON instead of text, for scr
 | `markwise exam scan <exam> [<scan.pdf>…]` / `--forget <file>` | read scanned PDFs into the exam, or forget the pages of one; without files, show booklets, open cases and problems |
 | `markwise exam cases <exam> [--all]` | list the open doubtful cases (with `--all` the decided ones too) with the paths of their image crops |
 | `markwise exam decide <exam> <case> <value> [--by <name>]` / `--undo` | decide a case: `ticked` or `empty` for a box, the digits of a student number, the points of a free-text answer |
+| `markwise exam grade <exam> [--strike N] [--unstrike N] [--by <name>] [--write]` | points, pass mark, grades and item analysis by § 5 (3) AT; strike question N for everybody or count it again; `--write` writes the results workbook |
 | `markwise app` | open the app window |
 | `markwise shortcut [--folder <folder>]` | create the Start menu entry (or put it into another folder) |
 | `markwise serve [--port 8765]` | serve the core on 127.0.0.1 for developing the interface in a browser |
@@ -578,8 +593,8 @@ Print the filled sheets without scaling and scan them as above; this tests print
 
 | What | Planned for |
 |---|---|
-| Grading multiple-choice exams by § 5 (3) of the general examination regulations, the list of results | early December 2026 |
-| Item analysis, exports for the examinations office, inspection copies | 15 Jan 2027 |
+| Exports for the examinations office, inspection copies | 15 Jan 2027 |
+| A grade scheme of one's own for exams outside § 5 (3) AT | when such an exam comes up |
 | Marking free-text answers on screen; more help from a language model (drafting expected answers, other providers and local models) | after the first exams in early 2027 |
 
 ## Privacy

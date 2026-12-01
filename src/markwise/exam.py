@@ -26,6 +26,8 @@ from .question import default_author
 
 ANSWER_MODES = ("sheet", "inline")  # a separate answer sheet, or the boxes right below each question
 SHUFFLE_MODES = ("none", "groups", "individual", "options")  # see `shuffle`
+# How a multiple-choice question with several correct options scores (see `grading`): all or nothing, or partly
+SCORING_MODES = ("all", "partial")
 LANGUAGES = ("de", "en")
 UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -112,6 +114,7 @@ class Exam:
     shuffle: str = "none"
     seed: int = 0  # fixes the shuffled orders, so that printing again gives the same booklets
     spares: int = 0  # anonymous booklets printed in addition to the personalised ones
+    scoring: str = "all"  # fixed beforehand with the points, as § 5 (3) c AT asks for the weights
     frozen: Frozen | None = None
 
     @property
@@ -145,6 +148,7 @@ class Exam:
             shuffle=str(raw.get("shuffle")) if raw.get("shuffle") in SHUFFLE_MODES else "none",
             seed=int(raw.get("seed", 0)),
             spares=int(raw.get("spares", 0)),
+            scoring=str(raw.get("scoring")) if raw.get("scoring") in SCORING_MODES else "all",
             frozen=_frozen(raw.get("frozen")),
         )
 
@@ -203,6 +207,7 @@ class Exam:
             "shuffle": "" if self.shuffle == "none" else self.shuffle,
             "seed": self.seed,
             "spares": self.spares,
+            "scoring": "" if self.scoring == "all" else self.scoring,
             "blueprint": [row.to_toml() for row in self.blueprint],
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in self.questions],
             "sections": [{k: v for k, v in (("id", s.id), ("title", s.title), ("note", s.note), ("before", s.before),

@@ -477,14 +477,17 @@ def cmd_exam_settings(args) -> int:
         exam.duration = max(0, args.duration)
     if args.shuffle:
         exam.shuffle = args.shuffle
+    if args.scoring:
+        exam.scoring = args.scoring
     if args.spares is not None:
         exam.spares = max(0, args.spares)
     if args.examiner:
         exam.examiners = [e.strip() for e in args.examiner if e.strip()]
     exam.save()
-    print(json.dumps({"duration": exam.duration, "shuffle": exam.shuffle, "spares": exam.spares,
-                      "examiners": exam.examiners}) if args.json else
-          f"{exam.duration or 'no'} minutes, shuffle {exam.shuffle}, {exam.spares} spares, examiners: "
+    print(json.dumps({"duration": exam.duration, "shuffle": exam.shuffle, "scoring": exam.scoring,
+                      "spares": exam.spares, "examiners": exam.examiners}) if args.json else
+          f"{exam.duration or 'no'} minutes, shuffle {exam.shuffle}, scoring {exam.scoring}, {exam.spares} spares, "
+          f"examiners: "
           f"{', '.join(exam.examiners) or '-'}")
     return 0
 
@@ -690,6 +693,39 @@ def cmd_exam_decide(args) -> int:
     except scans.ScanError as exc:
         raise ValueError(str(exc)) from None
     print(json.dumps({"open": result["open"]}) if args.json else f"decided; {result['open']} doubtful cases open")
+    return 0
+
+
+def cmd_exam_grade(args) -> int:
+    from . import grading
+    from .exam import Exam
+    exam = Exam.open(args.exam)
+    try:
+        if args.strike is not None or args.unstrike is not None:
+            result = grading.strike(exam, args.strike or args.unstrike, args.strike is not None, by=args.by or "")
+        else:
+            result = grading.grade(exam)
+        written = grading.write_results(exam) if args.write else None
+    except grading.GradingError as exc:
+        raise ValueError(str(exc)) from None
+    if args.json:
+        _print_json({**result, "file": str(written) if written else None})
+        return 0
+    if not result["final"]:
+        open_ = {k: v for k, v in result["pending"].items() if v}
+        print(f"PROVISIONAL: {', '.join(f'{k} {v}' for k, v in open_.items()) or 'notes from the scans'}")
+    print(f"{result['participants']} participants, maximum {result['maximum']:g} points, mean {result['mean']:g}, "
+          f"pass mark {result['pass_mark']:g} (60 % of the maximum {result['pass_by_share']:g}, "
+          f"80 % of the mean {result['pass_by_mean']:g}), passed {result['passed']}")
+    if result["struck"]:
+        print(f"struck: {', '.join(str(n) for n in result['struck'])}")
+    for a in result["analysis"]:
+        if a["flags"] or a["struck"]:
+            print(f"  question {a['number']} ({a['id']}): facility {a['rate']}, discrimination {a['discrimination']}, "
+                  f"{', '.join(a['flags'])}{' STRUCK' if a['struck'] else ''}")
+    print("grades: " + ", ".join(f"{k}: {v}" for k, v in result["scale"].items() if v))
+    if written:
+        print(f"written: {written}")
     return 0
 
 
@@ -957,11 +993,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--by", help="who decided, for the log")
     p.add_argument("--undo", action="store_true", help="take the decision back")
     p.set_defaults(func=cmd_exam_decide)
+    p = exam.add_parser("grade", parents=[common],
+                        help="points, pass mark and grades by section 5 (3) AT from the scans, with the item analysis")
+    p.add_argument("exam")
+    p.add_argument("--strike", type=int, metavar="N", help="strike question N as faulty, for everybody (letter d)")
+    p.add_argument("--unstrike", type=int, metavar="N", help="count question N again")
+    p.add_argument("--by", help="who struck, for the log")
+    p.add_argument("--write", action="store_true", help="write the results workbook into the exam folder")
+    p.set_defaults(func=cmd_exam_grade)
     p = exam.add_parser("settings", parents=[common], help="duration, shuffling, spare booklets and examiners")
     p.add_argument("exam")
     p.add_argument("--duration", type=int, help="minutes")
     p.add_argument("--shuffle", choices=["none", "groups", "individual", "options"],
                    help="groups A to D, an order per booklet, or the options only")
+    p.add_argument("--scoring", choices=["all", "partial"],
+                   help="multiple choice with several correct options: all or nothing (default), or partly")
     p.add_argument("--spares", type=int, help="anonymous booklets after the personalised ones")
     p.add_argument("--examiner", action="append", help="an examiner (repeatable; replaces the list)")
     p.set_defaults(func=cmd_exam_settings)
