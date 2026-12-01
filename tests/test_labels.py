@@ -195,3 +195,22 @@ def test_a_portrait_figure_leaves_room_for_every_marker_on_the_page(module):
     assert len(rows) >= 16 and all(r.y1 < bottom for _, r in rows)
     assert len(figures) == 2 and all(r.height <= booklet.FIGURE_HEIGHT * 72 / 25.4 + 1 for r in figures)
     assert all(r.x0 > figures[0].x1 for _, r in rows if r.y0 > figures[0].y0)  # the rows stand right of it
+
+
+def test_each_examiner_sign_stands_over_its_box(module):
+    pool = module.open_pools()[0]
+    q = labelling(pool)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "de", "inline", author="")
+    exam.add(module, pool.root, q.id)
+    exam.save()
+    with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
+        page = next(p for p in list(doc)[1:] if p.search_for("✓"))  # the cover names the signs as well
+        signs = [page.search_for(sign)[0] for sign in ("✓", "½", "✗")]
+        size = booklet.BOX * 72 / 25.4
+        boxes = [d["rect"] for d in page.get_drawings()
+                 if d["rect"].y0 > signs[0].y1 and abs(d["rect"].width - size) < 0.5 and abs(d["rect"].height - size) < 0.5]
+        first = sorted((b for b in boxes if abs(b.y0 - min(b.y0 for b in boxes)) < 1), key=lambda b: b.x0)
+    assert len(first) == 3
+    for sign, box in zip(signs, first):
+        assert abs((sign.x0 + sign.x1) / 2 - (box.x0 + box.x1) / 2) < 0.6
+        assert 0 < box.y0 - sign.y1 < 15  # right above the first row

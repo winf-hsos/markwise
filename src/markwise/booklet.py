@@ -416,10 +416,12 @@ def label_marks(half_points: bool) -> list[str]:
 
 def _label_rows(item: Item, words: dict) -> str:
     """A labelling question's answer: per marker its letter, a line to write the term on, and the examiner's boxes
-    right, (half,) wrong, in a grey column; what the boxes mean, the cover says once for all questions."""
+    right, (half,) wrong, in a grey column under their signs; the cover says once that they are for the examiners."""
     marks = [(k, sign) for k, sign in LABEL_MARKS if k in label_marks(item.half_points)]
+    # fixed columns as wide as a box, so that each sign stands exactly over its box in the rows below
     columns = f"({', '.join([f'{BOX}mm'] * len(marks))})"
-    rows = []
+    signs = ", ".join(f"align(center, text(size: 7pt, fill: luma(30%), {_s(sign)}))" for _, sign in marks)
+    rows = [f"[], [], block(inset: (x: 2mm), grid(columns: {columns}, column-gutter: 2.2mm, {signs}))"]
     for label in item.labels:
         lid = label["id"]
         boxes = ", ".join(f"mwbox(\"l{item.number}-{lid}-{k}\", kind: \"label\", q: {item.number}, "
