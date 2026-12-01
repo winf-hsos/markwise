@@ -21,6 +21,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 40
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
@@ -64,9 +65,15 @@ jobs:
           Get-ChildItem dist\Markwise -Recurse -File | ForEach-Object {
             Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
           }
+          # Started directly, not through the shell: for a marked exe the shell asks "Open File - Security Warning",
+          # which nobody answers here. A person clicks through that (or SmartScreen) and then runs the same process.
           function Test-App([string] $name) {
             $folder = Join-Path $env:RUNNER_TEMP $name
-            Start-Process -FilePath "dist\Markwise\Markwise.exe" -ArgumentList "--selftest", "`"$folder`"" -Wait
+            $start = [System.Diagnostics.ProcessStartInfo]::new((Resolve-Path "dist\Markwise\Markwise.exe").Path,
+                                                                "--selftest `"$folder`"")
+            $start.UseShellExecute = $false
+            $process = [System.Diagnostics.Process]::Start($start)
+            if (-not $process.WaitForExit(300000)) { $process.Kill(); throw "the self-test ($name) took longer than 5 minutes" }
             Get-Content (Join-Path $folder "selftest.txt") -Raw
           }
           # Without Markwise.exe.config the marked app has to fail; otherwise the mark had no effect here and the
