@@ -42,6 +42,8 @@ To build the installer, in a copy of the repository with the development tools:
 
 This builds the interface, then the app with PyInstaller into `dist\Markwise`, and, if Inno Setup 6 is installed, the setup file `dist\Markwise-Setup-<version>.exe` from `packaging\markwise.iss`. Without Inno Setup, the folder `dist\Markwise` can be copied to the other computer as it is and started with `Markwise.exe`. On the other computer, `Markwise.exe --selftest <folder>` typesets an invented exam in that folder without opening the window and writes `selftest.txt` there, which says `ok` or why printing failed.
 
+Releases are built on GitHub rather than on a work computer: `.github/workflows/release.yml` runs the tests, builds the app with `toolsuild_installer.py --no-setup --zip`, checks it with `--selftest` and attaches `Markwise-<version>.zip`, with `Bitte zuerst lesen.txt` inside, to the release of the tag. Create the release with its notes first (a draft is fine), then push the tag, which must match the version in `src/markwise/__init__.py`.
+
 ### From the repository
 
 Markwise also runs from a copy of this repository with Python 3.12 or newer:

@@ -1,0 +1,74 @@
+# Builds the Windows app for a release and attaches Markwise-<version>.zip to it.
+#
+# Create the release (a draft is fine) with its notes first, then push its tag, e.g. v0.2.0; the tag must match the
+# version in src/markwise/__init__.py. To build an existing tag again, run the workflow by hand with that tag.
+# The ZIP is what the update check of Markwise looks for (src/markwise/updates.py).
+
+name: Release build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release to build, e.g. v0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci --prefix frontend
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[build,dev]"
+
+      - name: Tag and version agree
+        shell: pwsh
+        run: |
+          $version = python -c "import markwise; print(markwise.__version__)"
+          if ("v$version" -ne $env:TAG) { Write-Error "tag $env:TAG, but the version is $version"; exit 1 }
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Build the app and the ZIP
+        run: python tools/build_installer.py --no-setup --zip
+
+      - name: Self-test of the built app
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP "selftest"
+          Start-Process -FilePath "dist\Markwise\Markwise.exe" -ArgumentList "--selftest", "`"$folder`"" -Wait
+          $report = Get-Content (Join-Path $folder "selftest.txt") -Raw
+          Write-Output $report
+          if (-not $report.StartsWith("ok")) { exit 1 }
+
+      - name: Attach the ZIP to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "dist/Markwise-$($env:TAG.TrimStart('v')).zip"
+          gh release upload $env:TAG $zip --clobber --repo $env:GITHUB_REPOSITORY

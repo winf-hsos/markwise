@@ -1,0 +1,40 @@
+Markwise {version}
+
+Neu installieren
+
+1. Den ganzen Ordner "Markwise" aus dem ZIP an einen festen Ort entpacken, zum Beispiel
+   nach Dokumente\Markwise. Nicht direkt aus dem ZIP starten, weil Markwise.exe den
+   Ordner _internal daneben braucht.
+
+2. Markwise.exe doppelklicken. Weil das Programm nicht signiert ist, kann Windows beim
+   ersten Start "Der Computer wurde durch Windows geschützt" melden: auf "Weitere
+   Informationen" und dann "Trotzdem ausführen" klicken.
+
+3. Wer Markwise öfter braucht, klickt bei geöffnetem Fenster mit der rechten Maustaste
+   auf das Symbol in der Taskleiste und wählt "An Taskleiste anheften".
+
+Eine ältere Fassung ersetzen
+
+1. Markwise schließen.
+2. Den bisherigen Ordner "Markwise" umbenennen, etwa in "Markwise alt".
+3. Dieses ZIP mit Rechtsklick und "Alle extrahieren ..." in den Ordner entpacken, in dem
+   der alte Ordner lag. Dort entsteht wieder ein Ordner "Markwise".
+4. Markwise.exe starten; ein angeheftetes Markwise startet die neue Fassung von selbst.
+5. Läuft alles, den alten Ordner löschen.
+
+Ab Version 0.2.0 meldet Markwise neue Fassungen beim Start und zeigt diese Schritte mit
+den Ordnern des eigenen Rechners.
+
+Markwise braucht kein Python und keine Administratorrechte. Die Einstellungen liegen in
+%APPDATA%\Markwise, Fragenpools, Module und Klausuren dort, wo man sie angelegt hat; beim
+Ersetzen des Programmordners bleiben sie unberührt.
+
+Funktioniert das Drucken nicht, hilft ein Selbsttest: in der Eingabeaufforderung im
+Markwise-Ordner
+
+    Markwise.exe --selftest %TEMP%\markwise-test
+
+ausführen und die Datei selftest.txt aus %TEMP%\markwise-test zurückschicken.
+
+Markwise steht unter der GNU Affero General Public License, Version 3 (Datei LICENSE in
+_internal); der Quelltext liegt unter https://github.com/winf-hsos/markwise.

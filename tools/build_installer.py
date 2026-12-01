@@ -1,10 +1,12 @@
 """Build the Markwise installer for another computer.
 
-    python tools\\build_installer.py [--skip-frontend] [--no-setup]
+    python tools\\build_installer.py [--skip-frontend] [--no-setup] [--zip]
 
 1. builds the interface (npm run build in frontend/), unless --skip-frontend;
 2. builds the app with PyInstaller into dist\\Markwise (Markwise.exe and its libraries);
-3. compiles packaging\\markwise.iss with Inno Setup into dist\\Markwise-Setup-<version>.exe, unless --no-setup or
+3. with --zip, adds "Bitte zuerst lesen.txt" and packs the folder into dist\\Markwise-<version>.zip, the asset of a
+   release on GitHub (.github/workflows/release.yml does this for every tag);
+4. compiles packaging\\markwise.iss with Inno Setup into dist\\Markwise-Setup-<version>.exe, unless --no-setup or
    Inno Setup is not installed (then dist\\Markwise can be copied as it is).
 
 Needs `pip install -e .[build]` (PyInstaller) and, for the setup file, Inno Setup 6 (iscc.exe).
@@ -56,10 +58,27 @@ def run(command: list[str], cwd: Path = ROOT) -> None:
     subprocess.run(command, cwd=cwd, check=True, shell=command[0] == "npm")
 
 
+def pack(app: Path) -> Path:
+    """Put the read-me into the app folder and pack the folder, as `Markwise\\…`, into Markwise-<version>.zip next to
+    it: the release asset that the update check of Markwise looks for."""
+    import zipfile
+
+    text = (ROOT / "packaging" / "read-me-first.de.txt").read_text(encoding="utf-8").replace("{version}", __version__)
+    (app / "Bitte zuerst lesen.txt").write_text(text, encoding="utf-8-sig")  # with BOM, so Notepad shows the umlauts
+    target = app.parent / f"Markwise-{__version__}.zip"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(app.rglob("*")):
+            if path.is_file():
+                archive.write(path, Path("Markwise") / path.relative_to(app))
+    return target
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--skip-frontend", action="store_true", help="use the interface as last built")
     parser.add_argument("--no-setup", action="store_true", help="stop after PyInstaller")
+    parser.add_argument("--zip", action="store_true",
+                        help="also pack dist\\Markwise with its read-me into dist\\Markwise-<version>.zip")
     args = parser.parse_args()
 
     if not args.skip_frontend:
@@ -70,6 +89,8 @@ def main() -> int:
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(ROOT / "dist"),
          "--workpath", str(ROOT / "build"), str(ROOT / "packaging" / "markwise.spec")])
     print(f"app built: {ROOT / 'dist' / 'Markwise' / 'Markwise.exe'}")
+    if args.zip:
+        print(f"zip built: {pack(ROOT / 'dist' / 'Markwise')}")
     if args.no_setup:
         return 0
     compiler = iscc()
