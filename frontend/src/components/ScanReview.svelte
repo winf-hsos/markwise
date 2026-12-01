@@ -275,7 +275,7 @@
         <ul class="scan-sources">
           {#each summary.sources as s (s.file)}
             <li><Icon name="file" /><span>{s.file}<small>{t("scans.sourcePages", { n: s.pages })}</small></span>
-              <button class="icon-btn small-icon danger" title={t("scans.forget")} aria-label={t("scans.forget")} disabled={reading} onclick={() => forget(s.file)}><Icon name="remove" /></button></li>
+              <button class="icon-btn small-icon danger" title={t("scans.forget")} aria-label={t("scans.forget")} disabled={reading} onclick={() => forget(s.file)}><Icon name="trash" /></button></li>
           {/each}
         </ul>
       </aside>

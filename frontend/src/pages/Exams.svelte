@@ -10,7 +10,7 @@
   import ScanReview from "../components/ScanReview.svelte";
   import { ask } from "../lib/confirm.svelte.js";
   import { call } from "../lib/api.js";
-  import { errorText, findingText, t } from "../lib/i18n.svelte.js";
+  import { errorText, findingText, t, tn } from "../lib/i18n.svelte.js";
   import { formatDate, formatTime, formatTotal } from "../lib/time.js";
   import { app, showToast } from "../lib/state.svelte.js";
   import { recall, remember } from "../lib/viewstate.svelte.js";
@@ -917,7 +917,7 @@
       <div class="exam-blueprint" data-tour="exam-blueprint">
         <div class="blueprint-head">
           <b>{t("blueprint.title")}</b>
-          <span class="hint">{blueprint.length ? t("blueprint.summary", { n: wantedCount }) : t("blueprint.none")}</span>
+          <span class="hint">{blueprint.length ? tn("blueprint.summary", wantedCount) : t("blueprint.none")}</span>
           <span class="spacer"></span>
           <button class="btn btn-small ghost" disabled={locked || !concepts.length} onclick={addRow}><Icon name="plus" />{t("blueprint.addRow")}</button>
           {#if blueprint.length}
@@ -944,7 +944,7 @@
                   <td><input class="input input-small" type="number" min="0" step="0.5" value={row.points || ""} placeholder={t("blueprint.fromTime")} disabled={locked}
                     title={t("blueprint.pointsHint")} onchange={(e) => setRow(i, "points", Number(e.currentTarget.value) || 0)} /></td>
                   <td class="blueprint-has" title={t("blueprint.hasHint", { available: row.available })}>{t("blueprint.hasOf", { has: row.has, count: row.count, available: row.available })}</td>
-                  <td><button class="icon-btn small-icon danger" title={t("blueprint.removeRow")} aria-label={t("blueprint.removeRow")} disabled={locked} onclick={() => dropRow(i)}><Icon name="remove" /></button></td>
+                  <td><button class="icon-btn small-icon danger" title={t("blueprint.removeRow")} aria-label={t("blueprint.removeRow")} disabled={locked} onclick={() => dropRow(i)}><Icon name="trash" /></button></td>
                 </tr>
               {/each}
             </tbody>
@@ -1099,7 +1099,7 @@
                   {#if sum}<span class="section-sum">{t(sum.count === 1 ? "exams.question1" : "exams.questionsN", { n: sum.count })} · {formatPoints(sum.points)} {t("exams.points")}{#if sum.seconds} · {formatTotal(sum.seconds)}{/if}</span>{/if}
                   <button class="icon-btn small-icon" class:on={fillingKey === entry.k} aria-pressed={fillingKey === entry.k}
                     title={t("exams.fillHint")} aria-label={t("exams.fillHint")} onclick={() => fill(entry)}><Icon name="plus" /></button>
-                  <button class="icon-btn small-icon danger" title={t("exams.removeSection")} aria-label={t("exams.removeSection")} onclick={() => removeAt(i)}><Icon name="remove" /></button>
+                  <button class="icon-btn small-icon danger" title={t("exams.removeSection")} aria-label={t("exams.removeSection")} onclick={() => removeAt(i)}><Icon name="trash" /></button>
                 </div>
                 {#if !shut}
                   <div class="section-more">
@@ -1143,7 +1143,7 @@
                     <button class="icon-btn small-icon" title={t("exams.preview")} aria-label={t("exams.preview")} disabled={!entry.row} onclick={() => previewQuestion(entry.pool, entry.id)}><Icon name="eye" /></button>
                     <button class="icon-btn small-icon" title={t("exams.edit")} aria-label={t("exams.edit")} disabled={!entry.row} onclick={() => editQuestion(entry.pool, entry.id)}><Icon name="edit" /></button>
                     <button class="icon-btn small-icon" title={t("blueprint.redraw")} aria-label={t("blueprint.redraw")} disabled={locked || !entry.row} onclick={() => redrawQuestion(entry)}><Icon name="refresh" /></button>
-                    <button class="icon-btn small-icon danger" title={t("exams.remove")} aria-label={t("exams.remove")} disabled={locked} onclick={() => removeAt(i)}><Icon name="remove" /></button>
+                    <button class="icon-btn small-icon danger" title={t("exams.remove")} aria-label={t("exams.remove")} disabled={locked} onclick={() => removeAt(i)}><Icon name="trash" /></button>
                   </span>
                 </div>
                 {#each findingsFor(entry.id) as f}<span class="entry-finding {f.severity}">{findingText(f)}</span>{/each}

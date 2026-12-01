@@ -103,7 +103,7 @@
         <span>{t("participants.current", { n: exam.participants })}</span>
         <div class="print-files">
           <button type="button" class="btn ghost" onclick={() => call("reveal", exam.path).catch((err) => showToast(errorText(err)))}><Icon name="folder" />{t("participants.showFolder")}</button>
-          <button type="button" class="btn ghost danger" onclick={drop}><Icon name="remove" />{t("participants.remove")}</button>
+          <button type="button" class="btn ghost danger" onclick={drop}><Icon name="trash" />{t("participants.remove")}</button>
         </div>
       </div>
     {/if}

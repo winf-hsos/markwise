@@ -127,7 +127,7 @@
                 { label: t("modules.addPool"), icon: "plus", onclick: () => { addPoolModule = m; addPoolOpen = true; } },
                 { label: t("modules.reveal"), icon: "folder", onclick: () => reveal(m.path) },
               ] : []),
-              { label: t("modules.forget"), icon: "remove", onclick: () => forget(m) },
+              { label: t("modules.forget"), icon: "trash", onclick: () => forget(m) },
             ]} /></span>
           </div>
         </div>

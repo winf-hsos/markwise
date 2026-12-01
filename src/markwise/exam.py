@@ -369,8 +369,8 @@ class Exam:
                     break
         for row, has in zip(self.blueprint, fitting):
             if has != row.count:
-                add(WARNING, None, "exam_blueprint", f"the blueprint asks for {row.count} questions of {row.concept}, "
-                    f"the exam has {has}", concept=row.concept, level=row.level, wanted=row.count, has=has)
+                add(WARNING, None, "exam_blueprint", f"blueprint for {row.concept}: {row.count} asked for, "
+                    f"{has} in the exam", concept=row.concept, level=row.level, wanted=row.count, has=has)
         for section in self.sections:
             if not section.title.strip():
                 add(WARNING, None, "exam_section_title", "a section has no title", section=section.id)

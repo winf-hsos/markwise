@@ -252,7 +252,7 @@
                 </ul>
               {:else}
                 <p class="muted">{t("concepts.noQuestions")}</p>
-                <button class="btn ghost danger" onclick={remove}><Icon name="remove" />{t("concepts.delete")}</button>
+                <button class="btn ghost danger" onclick={remove}><Icon name="trash" />{t("concepts.delete")}</button>
               {/if}
             </section>
           </article>
