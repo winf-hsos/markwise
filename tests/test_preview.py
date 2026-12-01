@@ -61,8 +61,15 @@ def test_the_server_answers_only_under_the_exam_address(exam, tmp_path):
         assert url.startswith("http://127.0.0.1:") and server.url_for(str(exam.root)) == url
         status, body, kind = get(url)
         assert status == 200 and "Mock Exam" in body.decode("utf-8") and kind.startswith("text/html")
+        # the pages come as images, so that no PDF viewer of the browser is needed; the PDF is there as well
+        rendered = json.loads(get(url + "render?part=booklet")[1])
+        assert rendered["pages"] >= 2 and rendered["errors"] == 0
+        status, body, kind = get(url + f"page/booklet/1.png?r={rendered['number']}")
+        assert status == 200 and kind == "image/png" and body.startswith(b"\x89PNG")
+        assert get(url + f"page/booklet/{rendered['pages'] + 1}.png")[0] == 404
         status, body, kind = get(url + "booklet.pdf")
         assert status == 200 and kind == "application/pdf" and body.startswith(b"%PDF")
+        assert json.loads(get(url + "render?part=key")[1])["pages"] == 1
         version = json.loads(get(url + "state")[1])["version"]
         # another address, another host or another file gives nothing
         port = url.split(":")[2].split("/")[0]

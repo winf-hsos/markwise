@@ -288,7 +288,9 @@ name, the questions unshuffled in the order of the exam, with the boxes below th
 followed by the answer sheet, as the exam is set. Each page carries a red "Preview, not for handing out" with the time
 it was typeset. Reloading the page, or **Refresh** at its top, typesets it again from the current state; the button
 turns blue with "The exam has changed" as soon as the exam or one of its questions has been saved since, and
-**Automatically** refreshes by itself instead. **Answer key** next to **Booklet** shows the answer key. The preview
+**Automatically** refreshes by itself instead; either way the page stays where you scrolled to. **Answer key** next
+to **Booklet** shows the answer key. Markwise shows the pages as images it renders itself, so that the preview works in
+any browser, also one that hands PDF files to Acrobat or another program; **Open as PDF** gives the file. The preview
 also shows an exam that still has errors, with a note how many keep it from being printed. It writes nothing into the
 exam's folder, so the last print stays as it is. The page is served by Markwise on 127.0.0.1 under an address with a
 random part, only while Markwise runs, and no other computer can reach it.
