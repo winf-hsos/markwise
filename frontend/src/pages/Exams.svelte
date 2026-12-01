@@ -855,6 +855,8 @@
         </span>
         <button class="btn" data-tour="exam-scans" title={t(printed ? "exams.scansHint" : "err.scan_not_printed")} disabled={!printed}
           onclick={() => showScans(true)}><Icon name="upload" />{t("exams.scans")}</button>
+        <button class="btn" data-tour="exam-preview" title={t("exams.previewHint")} disabled={!asked.length}
+          onclick={() => call("open_preview", current.path).then(() => showToast(t("exams.previewOpened"))).catch((err) => showToast(errorText(err)))}><Icon name="eye" />{t("exams.preview")}</button>
         <button class="btn primary" data-tour="exam-print" onclick={() => (printOpen = true)}><Icon name="print" />{t("exams.print")}</button>
       </header>
       {#if locked}

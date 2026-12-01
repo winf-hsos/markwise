@@ -21,6 +21,9 @@ from ..pool import LANGUAGES, POOL_FILE, Pool, PoolSettings
 from ..question import TYPES, ConflictError
 
 
+_PREVIEW = None  # the preview server, started with the first preview
+
+
 class Refusal(Exception):
     """A request the core turns down for a reason the person can fix; `code` names it for the interface."""
 
@@ -603,8 +606,11 @@ class Api:
                 raise Refusal("exam_title_missing", "the exam needs a title")
             if not fields.get("date", exam.date):
                 raise Refusal("exam_date_missing", "the exam needs a date")
+            before = str(exam.root)
             try:
                 exam.rename(module, title, str(fields.get("date") or exam.date))
+                if _PREVIEW is not None:
+                    _PREVIEW.moved(before, str(exam.root))
             except FileExistsError:
                 raise Refusal("exam_exists", "an exam with this date and title exists already") from None
             except PermissionError:
@@ -773,6 +779,21 @@ class Api:
         words = booklet.WORDS[lang]
         return {"items": items, "words": {k: words[k] for k in ("question", "point", "points", "single", "multiple",
                                                                  "labels", "examiners_only")}}
+
+    @_answer
+    def open_preview(self, exam_path: str) -> str:
+        """Open the preview of the exam in the browser: one sample booklet, typeset afresh on every refresh. Returns
+        its address."""
+        global _PREVIEW
+        import webbrowser
+
+        from .preview import PreviewServer
+        exam = Exam.open(exam_path)
+        if _PREVIEW is None:
+            _PREVIEW = PreviewServer()
+        url = _PREVIEW.url_for(str(exam.root))
+        webbrowser.open(url)
+        return url
 
     @_answer
     def open_printed(self, exam_path: str, name: str) -> None:

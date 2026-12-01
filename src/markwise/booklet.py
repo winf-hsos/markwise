@@ -161,9 +161,10 @@ def _pick(value, lang: str) -> str:
     return str(value.get(lang) or "") if isinstance(value, dict) else str(value or "")
 
 
-def items_of(exam: Exam, module: Module) -> list[Item]:
-    """The exam's questions in its language, in order; refuses an exam whose check finds errors."""
-    errors = [f for f in exam.check(module) if f.severity == "error"]
+def items_of(exam: Exam, module: Module, strict: bool = True) -> list[Item]:
+    """The exam's questions in its language, in order; refuses an exam whose check finds errors, unless `strict` is
+    False, as for a preview."""
+    errors = [f for f in exam.check(module) if f.severity == "error"] if strict else []
     if errors:
         raise BookletError("booklet_errors", "the exam has errors: " + "; ".join(f.message for f in errors),
                            count=len(errors))
@@ -739,12 +740,7 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
 
     with tempfile.TemporaryDirectory() as tmp:
         build = Path(tmp)
-        names: dict[Path, str] = {}
-        for item in items:
-            for path in item.figures:
-                if path not in names:
-                    names[path] = f"fig{len(names)}{path.suffix.lower()}"
-                    shutil.copy2(path, build / names[path])
+        names = _copy_figures(items, build)
 
         setup = _preamble(lang) + _scanned_page_setup(code, words, exam.title)
         cover_space = "#v(64mm)\n"  # the student number grid sits above, in the page background
@@ -790,6 +786,76 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
         name = Path(exc.filename).name if exc.filename else files["folder"]
         raise BookletError("booklet_file_open", f"{name} is open in another program", file=name) from None
     return Printed(folder, [folder / name for name in output], scanned.pages_per_booklet, len(plans))
+
+
+def _copy_figures(items: list[Item], build: Path) -> dict[Path, str]:
+    """Copy the figures of the questions into the build folder under short names, which the Typst source uses."""
+    names: dict[Path, str] = {}
+    for item in items:
+        for path in item.figures:
+            if path not in names:
+                names[path] = f"fig{len(names)}{path.suffix.lower()}"
+                shutil.copy2(path, build / names[path])
+    return names
+
+
+PREVIEW_PARTS = ("booklet", "key")
+PREVIEW_STAMP = {"de": "Vorschau, nicht zum Austeilen · Stand {time}", "en": "Preview, not for handing out · as of {time}"}
+
+
+def preview_exam(exam: Exam, module: Module | None = None, part: str = "booklet", stamp: str = "") -> bytes:
+    """One sample of the exam as students get it, as PDF in memory: the booklet with the boxes below the questions,
+    or the question booklet followed by the answer sheet; `part` "key" gives the answer key instead. The questions
+    are in the order of the exam, unshuffled, the booklet is anonymous, and nothing is written to the exam's folder,
+    so that the last print stays as it is. `stamp` (a time) is written at the top of every page, so that the preview
+    cannot be taken for a print."""
+    if part not in PREVIEW_PARTS:
+        raise ValueError(f"unknown part of the preview: {part!r}")
+    module = module or Module.around(exam.root)
+    items = items_of(exam, module, strict=False)  # a preview shows the exam also while it still has errors
+    lang = exam.language if exam.language in WORDS else "de"
+    words = WORDS[lang]
+    code = exam_code(exam)
+    plans = [BookletPlan(1, 1, 0)]
+    shown = {0: variant_items(items, variant_for(exam, items, 0))}
+    with tempfile.TemporaryDirectory() as tmp:
+        build = Path(tmp)
+        names = _copy_figures(items, build)
+        if part == "key":
+            pdf = _compile(_answer_key(exam, items, words, module, lang), build, query=False).pdf
+        else:
+            setup = _preamble(lang) + _scanned_page_setup(code, words, exam.title)
+            cover_space = "#v(64mm)\n"
+            if exam.answers == "inline":
+                content = (cover_space + _cover_text(exam, shown[0], words, module, words["inline_note"]) + "#pagebreak()\n"
+                           + _with_sections(exam, shown[0], words, lambda i: _question(i, words, names, True, True)))
+                pdf = _scanned({0: content}, setup, code, exam, plans, build).pdf
+            else:
+                parts = [_compile(_question_booklets(exam, shown, plans, words, module, names, lang), build,
+                                  query=False).pdf,
+                         _scanned({0: _answer_sheet(shown[0], words, cover_space)}, setup, code, exam, plans, build).pdf]
+                pdf = _joined(parts)
+    return _stamped(pdf, PREVIEW_STAMP[lang].format(time=stamp)) if stamp else pdf
+
+
+def _joined(pdfs: list[bytes]) -> bytes:
+    import pymupdf
+    with pymupdf.open() as out:
+        for data in pdfs:
+            with pymupdf.open(stream=data, filetype="pdf") as doc:
+                out.insert_pdf(doc)
+        return out.tobytes()
+
+
+def _stamped(pdf: bytes, text: str) -> bytes:
+    """Write `text` small and grey at the top centre of every page, above the marks of a scanned page."""
+    import pymupdf
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        for page in doc:
+            width = pymupdf.get_text_length(text, fontname="helv", fontsize=7.5)
+            page.insert_text(((page.rect.width - width) / 2, 12), text, fontname="helv", fontsize=7.5,
+                             color=(0.75, 0.1, 0.1))
+        return doc.tobytes()
 
 
 def printed_files(exam: Exam) -> list[dict]:

@@ -281,6 +281,18 @@ Questions are shuffled only within their section, so that Part A stays before Pa
 
 **Freeze** at the top of an exam copies its questions as they are now, with their figures and the settings of their pools, into the folder `Fragen` of the exam (`Questions` in English), and the exam reads them from there from then on. Questions, points, order, examiners, duration, shuffling and the scoring of multiple-choice questions are then fixed, as § 5 (3) of the general examination regulations requires for multiple-choice exams, and changes in the pools no longer touch the exam. Only an exam without errors whose questions are all released can be frozen. A frozen exam shows when and by whom it was frozen; answer form, participant list and spare booklets stay open until printing. **Unfreeze** removes the copies again, for an exam that needs a change before it is written.
 
+### Previewing an exam
+
+**Preview** at the top of an exam opens one sample booklet in the browser while you put the exam together: without a
+name, the questions unshuffled in the order of the exam, with the boxes below the questions or the question booklet
+followed by the answer sheet, as the exam is set. Each page carries a red "Preview, not for handing out" with the time
+it was typeset. Reloading the page, or **Refresh** at its top, typesets it again from the current state; the button
+turns blue with "The exam has changed" as soon as the exam or one of its questions has been saved since, and
+**Automatically** refreshes by itself instead. **Answer key** next to **Booklet** shows the answer key. The preview
+also shows an exam that still has errors, with a note how many keep it from being printed. It writes nothing into the
+exam's folder, so the last print stays as it is. The page is served by Markwise on 127.0.0.1 under an address with a
+random part, only while Markwise runs, and no other computer can reach it.
+
 ### Printing an exam
 
 **Print** at the top of an exam typesets its booklets as PDF into the folder `Druck` of the exam (`Print` for an exam in English). With a participant list, every participant gets a booklet with name and student number printed on its first page, and the dialog asks how many spare booklets without a name to add for latecomers; without a list it asks how many anonymous booklets to make (as many as participants, plus a few spare). With a list, **Anonymous** in the dialog makes booklets without names all the same, as many as are registered plus the spares by default; the exam remembers the choice, and the names come from the list by the student number when the scans are read. The grid for the student number has seven columns: the cover asks to start at the far left and to leave the columns on the right empty for a shorter number. An exam that is not frozen yet can be printed for a trial, and the dialog says so.
