@@ -177,6 +177,15 @@ def test_long_option_gives_itself_away(imported):
     assert any("option a is much longer" in f.message for f in warnings)
 
 
+def test_an_option_without_feedback_is_no_finding(imported):
+    _, pool = imported
+    q = pool.find("co-001")
+    for option in q.data["options"]:
+        option["feedback"] = {"de": "", "en": ""}
+    q.save()
+    assert not [f for f in check_pool(pool) if f.question == "co-001" and "feedback" in f.message]
+
+
 def test_retired_questions_are_only_read(imported):
     _, pool = imported
     q = pool.find("co-001")

@@ -179,9 +179,7 @@ def _check_options(q: Question, pool: Pool, add) -> None:
         if missing := _texts(o.get("text"), s.languages):
             add(ERROR, "option_text_missing", f"option {oid}: text missing in {', '.join(missing)}",
                 option=oid, langs=", ".join(missing))
-        if missing := _texts(o.get("feedback"), s.languages):
-            add(WARNING, "feedback_missing", f"option {oid}: feedback missing in {', '.join(missing)}",
-                option=oid, langs=", ".join(missing))
+        # The feedback on an option is optional: an empty one is no finding.
 
     n_correct = len(q.correct_ids)
     if q.type == "single" and n_correct != 1:

@@ -116,7 +116,7 @@ Fields Markwise does not know stay in the file when Markwise saves it, together 
 
 - errors: required fields missing or of the wrong kind, identifier differs from the file name, concept differs from the folder or is unknown, a language missing, too few or too many options, duplicate option ids, the number of correct options does not fit the type, image file missing, `variant_of` pointing to a missing question or another concept, a public exam variant, a question meant neither for practice nor for exams, duplicate identifiers;
 - errors also: a time outside 5 seconds to one hour;
-- warnings: an option much longer than the others (it may give itself away), a feedback text or expected answer missing in a language;
+- warnings: an option much longer than the others (it may give itself away), an expected answer missing in a language; the feedback on an option is optional and never reported;
 - notes: a question without a time, a question meant only for practice that has no exam variant, a concept without questions.
 
 Retired questions only have to stay readable.

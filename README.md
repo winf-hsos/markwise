@@ -415,7 +415,7 @@ Things worth knowing:
 
 - **Texts over several lines** are written as a block after `|`, indented by two spaces more than the key, as in `stem` above. Short texts can stay in quotes on one line.
 - **Multiple choice** marks every correct option with `correct: true`. One correct option is allowed, so the number of correct answers cannot be guessed.
-- **Feedback** explains for every option why it is right or wrong. Students see it in practice mode; in exams it is never printed.
+- **Feedback** explains for an option why it is right or wrong. It is optional, and Markwise does not report an option without it. Students see it in practice mode; in exams it is never printed.
 - **Exam variants** are questions with `public: false` and `variant_of: <id of the practice question>`: the same learning goal at the same level, but a different surface. Their file holds only their own texts and any setting they set themselves; type, level, time, coverage, misconception, lines and half points otherwise come from the parent. Students who understood the practice question can solve the variant; students who only memorised it cannot.
 - **Optional fields:** `image` (a file name from the pool's `images` folder), `code` (a code block below the question text), `coverage` (where the material is taught), `misconception`, `session`, `released_by`. Files written before 27 October 2026 may still say `status: reviewed` and `reviewed_by`; Markwise reads them as `released` and writes the new names the next time it saves the question.
 - **Free-text questions** have no options but `points`, `half_points`, `lines` (size of the answer area), `expected` and `marking_notes`.
