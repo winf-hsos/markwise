@@ -339,8 +339,10 @@ def _label_rows(item: Item, words: dict) -> str:
     marks = [(k, sign) for k, sign in LABEL_MARKS if k in label_marks(item.half_points)]
     cells = len(marks)
     head = ", ".join(f"align(center, text(size: 7pt, {_s(sign)}))" for _, sign in marks)
+    # fixed columns as wide as a box, so that each sign stands exactly over its box in the rows below
+    columns = f"({', '.join([f'{BOX}mm'] * cells)})"
     rows = [f"[], [], align(center, text(size: 6.5pt, fill: luma(30%), {_s(words['examiners_only'])}))",
-            f"[], [], block(inset: (x: 2mm), grid(columns: {cells}, column-gutter: 2.2mm, {head}))"]
+            f"[], [], block(inset: (x: 2mm), grid(columns: {columns}, column-gutter: 2.2mm, {head}))"]
     for label in item.labels:
         lid = label["id"]
         boxes = ", ".join(f"mwbox(\"l{item.number}-{lid}-{k}\", kind: \"label\", q: {item.number}, "
@@ -348,10 +350,11 @@ def _label_rows(item: Item, words: dict) -> str:
         rows.append(f"text(weight: \"bold\", {_s(lid + ')')}), "
                     "block(width: 100%, height: 9mm, stroke: (bottom: 0.4pt + luma(70%))), "
                     f"block(fill: luma(93%), inset: (x: 2mm, y: 2mm), radius: 1mm, "
-                    f"grid(columns: {cells}, column-gutter: 2.2mm, {boxes}))")
-    # bottom-aligned, so that each marker's boxes stand level with its line
+                    f"grid(columns: {columns}, column-gutter: 2.2mm, {boxes}))")
+    # bottom-aligned, so that each marker's boxes stand level with its line; the examiner's column is centred under
+    # its heading, which may be wider than the boxes
     return (f"#block(width: 100%, inset: (left: 2mm), grid(columns: (9mm, 1fr, auto), column-gutter: 4mm, "
-            f"align: bottom, row-gutter: 1.5mm, {', '.join(rows)}))\n")
+            f"align: (left + bottom, left + bottom, center + bottom), row-gutter: 1.5mm, {', '.join(rows)}))\n")
 
 
 def _lines(count: int) -> str:
