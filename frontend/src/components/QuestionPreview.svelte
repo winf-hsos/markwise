@@ -218,6 +218,8 @@
         <span class="tag">{t(useKey(data))}</span>
       {/if}
     </div>
+    <!-- language, details and the menu stay together, level with the first row of labels however many rows they take -->
+    <div class="preview-tools">
     {#if languages.length > 1}
       <div class="seg seg-small" role="group">
         {#each languages as code}
@@ -239,6 +241,7 @@
       {/if}
       <span class="tour-anchor" data-tour="q-more"><Menu label={t("life.more")} items={actions} /></span>
     {/if}
+    </div>
   </header>
 
   {#if retired}<p class="form-info retired-note">{t("life.retiredBanner")}</p>{/if}

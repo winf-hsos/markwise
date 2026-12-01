@@ -582,7 +582,9 @@ div.inline-view { white-space: pre-wrap; }
 
 /* the preview reads like the question on paper, with the metadata kept quiet below */
 .preview { padding: 22px 28px 32px; max-width: 760px; }
-.preview-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 14px; }
+.preview-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 12px; margin-bottom: 14px; }
+/* the buttons are taller than the labels: centred on the first row of labels (22px), not on all of them */
+.preview-tools { display: flex; align-items: center; gap: 10px 12px; margin: -6px 0 0 auto; min-height: 34px; }
 .preview-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 260px; }
 .preview-title .qid { font-size: 14px; margin-right: 4px; }
 .seg-small button { height: 24px; padding: 0 10px; font-size: 12px; }
@@ -605,6 +607,8 @@ div.inline-view { white-space: pre-wrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .stem code, .option-text code, .option-feedback code, .prose code { font: 0.86em var(--code); background: var(--surface); padding: 1px 5px; border-radius: 4px; }
 .sub { margin: 0 0 8px; font: 600 13px/1.3 var(--ui-display); color: var(--ink-soft); }
+/* a heading right below a text field in place, such as the marking notes below the expected answer */
+.inline-view + .sub, .inline-edit + .sub { margin-top: 18px; }
 .prose { margin: 0 0 14px; white-space: pre-wrap; }
 .preview-section { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
 .check-ok { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--green-strong); font-size: 13px; }
