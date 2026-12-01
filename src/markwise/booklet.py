@@ -281,14 +281,34 @@ def _preamble(lang: str) -> str:
         f"#let mwbox(id, kind: \"answer\", q: none, opt: none, pos: none, digit: none) = box(width: {BOX}mm, "
         f"height: {BOX}mm, stroke: {PARAMS.box_stroke_pt}pt + luma({PARAMS.box_stroke_grey}%), "
         "[#metadata((id: id, kind: kind, q: q, opt: opt, pos: pos, digit: digit))<mwbox>])\n"
+        # A figure as wide as its place allows, but never taller than `cap`: a portrait figure gets narrower instead.
+        "#let mwfigure(path, cap) = layout(region => {\n"
+        "  let natural = measure(image(path))\n"
+        "  image(path, width: calc.min(region.width, cap * (natural.width / natural.height)))\n"
+        "})\n"
     )
+
+
+FIGURE_HEIGHT = 100  # mm: the tallest a figure is printed, so that a question with a portrait figure fits on a page
+PAGE_ROOM = 211  # mm of text height on a booklet page (297 mm less the scan margins)
+LABEL_ROW = 10.5  # mm per marker row of a labelling question
+LABEL_EXTRA = 45  # mm for heading, hint, a short stem and the examiner's heading of a labelling question
+
+
+def figure_height(item: Item) -> float:
+    """The tallest a figure of this question may be printed, in mm. A labelling question keeps room for one row per
+    marker below its figure, so that the whole question fits on one page; it never gets smaller than 40 mm."""
+    if item.type != "labels":
+        return FIGURE_HEIGHT
+    return max(40.0, min(FIGURE_HEIGHT, PAGE_ROOM - LABEL_EXTRA - LABEL_ROW * len(item.labels)))
 
 
 def _figures(item: Item, names: dict[Path, str]) -> str:
     if not item.figures:
         return ""
     columns = max(1, min(item.image_columns, len(item.figures)))
-    cells = ", ".join(f'image("{names[path]}", width: 100%)' for path in item.figures)
+    cap = f"{figure_height(item):g}mm"
+    cells = ", ".join(f'mwfigure("{names[path]}", {cap})' for path in item.figures)
     width = "100%" if columns > 1 else "70%"
     return f"#block(width: {width}, grid(columns: {columns}, gutter: 5mm, {cells}))\n"
 

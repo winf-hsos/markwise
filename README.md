@@ -482,7 +482,9 @@ marking_notes: {de: Rechtschreibung zählt nicht., en: Spelling does not count.}
 A marker `id` is one to three letters or digits, printed as `a)`; a question has 1 to 12 of them. In the editor the
 plus below the markers adds the next letter (or the next number when the figure is numbered), the field on the left
 renames a marker and the bin removes it. The exam suggests one point per marker and warns when the points do not
-split into halves per marker. Labelling questions are meant for exams: the practice platform and the live quiz show
+split into halves per marker. A figure is printed at most 10 cm high, and in a labelling question less the more
+markers it has, so that the figure and all its rows fit on one page; a portrait figure gets narrower instead.
+Labelling questions are meant for exams: the practice platform and the live quiz show
 only choice questions.
 
 ### Formulas

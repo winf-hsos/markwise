@@ -156,3 +156,29 @@ def test_each_examiner_sign_stands_over_its_box(module):
     assert len(first) == 3
     for sign, box in zip(signs, first):
         assert abs((sign.x0 + sign.x1) / 2 - (box.x0 + box.x1) / 2) < 0.6
+
+
+def test_a_portrait_figure_leaves_room_for_every_marker_on_the_page(module):
+    """A tall figure printed at the usual width pushed the rows of a labelling question past the bottom of the page,
+    where they lay on top of each other; now the figure gets narrower instead."""
+    pool = module.open_pools()[0]
+    img = np.full((900, 600, 3), 255, np.uint8)  # portrait, like a drawing of a lung
+    cv2.rectangle(img, (100, 100), (500, 800), (60, 60, 60), 4)
+    pool.images_dir.mkdir(exist_ok=True)
+    cv2.imwrite(str(pool.images_dir / "tall.png"), img)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    for markers in (4, 12):
+        q = labelling(pool)
+        q.data["labels"] = [dict(id=str(i + 1), answer={"de": "x", "en": "x"}, accept={"de": "", "en": ""})
+                            for i in range(markers)]
+        q.data["image"] = "tall"
+        q.save()
+        exam.add(module, pool.root, q.id)
+    exam.save()
+    bottom = (297 - 42) * 72 / 25.4  # the scan margin at the foot of the page
+    with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
+        rows = [(page.number, r) for page in doc for r in page.search_for(")")]
+        figures = [r for page in doc for x in page.get_images() for r in page.get_image_rects(x[0]) if r.height > 100]
+    assert len(rows) >= 16 and all(r.y1 < bottom for _, r in rows)
+    assert len(figures) == 2 and all(r.height <= booklet.FIGURE_HEIGHT * 72 / 25.4 + 1 for r in figures)
+    assert figures[1].height < figures[0].height  # twelve rows leave less room than four
