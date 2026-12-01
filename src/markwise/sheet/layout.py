@@ -21,6 +21,10 @@ from pathlib import Path
 
 LAYOUT_VERSION = 1
 
+# Pages printed before December 2026 carry a 22 mm QR code with the same top right corner as today's smaller one;
+# the reader looks there when it finds no code in the expected place.
+LEGACY_QR_SIZE = 22.0
+
 
 @dataclass(frozen=True)
 class SheetParams:
@@ -60,9 +64,10 @@ class SheetParams:
 
     # QR code (top right). The opposite corner region, rotated by 180 degrees,
     # must stay blank: the reader uses the contrast between both to tell an
-    # upside-down page from an upright one.
-    qr_size: float = 22.0
-    qr_left: float = 168.0
+    # upside-down page from an upright one. 13 mm hold the 25 modules of a
+    # version 2 code at 0.52 mm each.
+    qr_size: float = 13.0
+    qr_left: float = 177.0
     qr_top: float = 17.0
 
     @property

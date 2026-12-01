@@ -45,9 +45,13 @@ LAYOUT_FILE = "layout.json"
 PACKAGES = Path(__file__).parent / "typst"
 MITEX = '#import "@preview/mitex:0.2.7": mi, mitex\n'
 
-# Where the content of a scanned page may go: clear of the marks, the QR code and the region opposite the QR code,
-# which the reader keeps blank to tell an upside-down page.
-SCAN_MARGINS = "(top: 44mm, bottom: 42mm, left: 22mm, right: 22mm)"
+# Where the content of a scanned page may go: clear of the marks, the QR code (17 to 30 mm from the top) and the
+# region opposite the QR code (267 to 280 mm), which the reader keeps blank to tell an upside-down page.
+SCAN_TOP = 33
+SCAN_BOTTOM = 32
+SCAN_MARGINS = f"(top: {SCAN_TOP}mm, bottom: {SCAN_BOTTOM}mm, left: 22mm, right: 22mm)"
+# The cover's text starts below the student number grid, which sits in the page background.
+COVER_TOP = 108
 PLAIN_MARGINS = "(top: 22mm, bottom: 22mm, left: 22mm, right: 22mm)"
 
 FILES = {
@@ -301,9 +305,9 @@ def _preamble(lang: str) -> str:
         f"#let mwoptions(texts, cells) = layout(region => {{\n"
         f"  let half = (region.width - {OPTION_GAP}mm) / 2 - {BOX + 1.5 + 5 + 3}mm\n"
         "  let short = texts.all(t => measure(t).width <= half)\n"
-        f"  if short {{ grid(columns: ({BOX + 1.5}mm, 5mm, 1fr, {BOX + 1.5}mm, 5mm, 1fr), row-gutter: 3.2mm, "
+        f"  if short {{ grid(columns: ({BOX + 1.5}mm, 5mm, 1fr, {BOX + 1.5}mm, 5mm, 1fr), row-gutter: {OPTION_ROW_GAP}mm, "
         f"column-gutter: (1.5mm, 1.5mm, {OPTION_GAP}mm, 1.5mm, 1.5mm), ..cells.flatten()) }}\n"
-        f"  else {{ grid(columns: ({BOX + 1.5}mm, 5mm, 1fr), row-gutter: 3.2mm, column-gutter: 1.5mm, "
+        f"  else {{ grid(columns: ({BOX + 1.5}mm, 5mm, 1fr), row-gutter: {OPTION_ROW_GAP}mm, column-gutter: 1.5mm, "
         "..cells.flatten()) }\n"
         "})\n"
         # A labelling question's figure with its rows: a portrait figure stands left of the rows, so that the question
@@ -318,11 +322,12 @@ def _preamble(lang: str) -> str:
 
 
 FIGURE_HEIGHT = 100  # mm: the tallest a figure is printed, so that a question with a portrait figure fits on a page
-PAGE_ROOM = 211  # mm of text height on a booklet page (297 mm less the scan margins)
+PAGE_ROOM = 297 - SCAN_TOP - SCAN_BOTTOM  # mm of text height on a booklet page
 LABEL_ROW = 10.5  # mm per marker row of a labelling question
 LABEL_EXTRA = 38  # mm for heading and a stem of up to three lines of a labelling question
 SIDE_FIGURE = 40  # per cent of the text width for a portrait figure beside the rows of a labelling question
 OPTION_GAP = 8  # mm between the two columns of short options
+OPTION_ROW_GAP = 2.5  # mm between option rows, so that their boxes stand 7 mm apart as on the answer sheet
 QUESTION_GAP = 7  # mm between two questions
 NUMBER_COLUMN = 8  # mm for the question number left of the question
 
@@ -840,7 +845,7 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
         names = _copy_figures(items, build)
 
         setup = _preamble(lang) + _scanned_page_setup(code, words, exam.title)
-        cover_space = "#v(64mm)\n"  # the student number grid sits above, in the page background
+        cover_space = f"#v({COVER_TOP - SCAN_TOP}mm)\n"  # the student number grid sits above, in the page background
 
         if exam.answers == "inline":
             contents = {v: cover_space + _cover_text(exam, shown[v], words, module, words["inline_note"]) + "#pagebreak()\n"
@@ -922,7 +927,7 @@ def preview_exam(exam: Exam, module: Module | None = None, part: str = "booklet"
             pdf = _compile(_answer_key(exam, items, words, module, lang), build, query=False).pdf
         else:
             setup = _preamble(lang) + _scanned_page_setup(code, words, exam.title)
-            cover_space = "#v(64mm)\n"
+            cover_space = f"#v({COVER_TOP - SCAN_TOP}mm)\n"
             if exam.answers == "inline":
                 content = (cover_space + _cover_text(exam, shown[0], words, module, words["inline_note"]) + "#pagebreak()\n"
                            + _with_sections(exam, shown[0], words, lambda i: _question(i, words, names, True, True)))

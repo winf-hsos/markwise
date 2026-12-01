@@ -226,9 +226,22 @@ def scan(tmp_path_factory, layout):
 
 def test_payload_round_trip():
     text = encode_payload("TEST", 0, 1, "001")
-    assert text == "MW1;exam=TEST;var=0;page=1;bk=001"
-    assert parse_payload(text) == {"format": "MW1", "exam": "TEST", "var": "0", "page": "1", "bk": "001"}
+    assert text == "MW2 TEST 0 1 001"
+    assert parse_payload(text) == {"format": "MW2", "exam": "TEST", "var": "0", "page": "1", "bk": "001"}
     assert parse_payload("something else") is None
+    assert parse_payload("MW2 TEST 0 1") is None
+
+
+def test_codes_printed_before_december_2026_are_still_understood():
+    old = "MW1;exam=20270617-P;var=2;page=12;bk=031"
+    assert parse_payload(old) == {"format": "MW1", "exam": "20270617-P", "var": "2", "page": "12", "bk": "031"}
+
+
+def test_the_payload_fits_a_version_2_code():
+    import segno
+
+    code = segno.make_qr(encode_payload("20270617-AAIP", 12, 24, "180"), error="m")
+    assert code.version == 2 and code.mode == "alphanumeric"
 
 
 def test_layout_json_round_trip(layout, tmp_path):
@@ -270,7 +283,7 @@ def test_pages_identified(scan):
     p1, p2, p3 = scan.pages
     assert p1.qr["bk"] == "001" and not p1.upside_down
     assert p2.qr["bk"] == "002" and p2.upside_down
-    assert p1.qr_text == "MW1;exam=TEST;var=0;page=1;bk=001"
+    assert p1.qr_text == "MW2 TEST 0 1 001"
     codes3 = {p.code for p in p3.problems}
     assert "qr_unreadable" in codes3
     assert "corner_mark_estimated" in codes3
@@ -320,3 +333,60 @@ def test_blank_page_reports_missing_marks(layout):
     page = read_page_image(blank, layout)
     assert [p.code for p in page.problems] == ["no_corner_marks"]
     assert page.boxes == []
+
+
+# ---------------------------------------------------------------------------
+# The small QR code on poor scans, and the large one of older prints
+
+
+def _poor_scan(img: np.ndarray, angle: float, dpi: int, blur: int, quality: int, seed: int) -> np.ndarray:
+    """A worse copier than `copier`: lower resolution, more blur, coarse JPEG and grey toner."""
+    h, w = img.shape
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+    out = cv2.warpAffine(img, m, (w, h), flags=cv2.INTER_LINEAR, borderValue=255)
+    out = cv2.resize(out, None, fx=dpi / DPI, fy=dpi / DPI, interpolation=cv2.INTER_AREA)
+    out = cv2.GaussianBlur(out, (blur, blur), 0).astype(np.float32) * 0.8 + 35
+    out += np.random.default_rng(seed).normal(0, 9, out.shape)
+    ok, jpg = cv2.imencode(".jpg", np.clip(out, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, quality])
+    assert ok
+    return cv2.imdecode(jpg, cv2.IMREAD_GRAYSCALE)
+
+
+@pytest.fixture(scope="module")
+def clean_sheet(layout, tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("small_qr")
+    pdf = render_sheet_pdf([SheetPage(exam="20270617-P", variant=1, page=12, booklet="031")], tmp / "s.pdf", layout)
+    return render_pages(pdf)[0]
+
+
+@pytest.mark.parametrize("angle, dpi, blur, quality", [
+    (1.5, 300, 5, 40),
+    (-2.5, 200, 3, 50),
+    (2.0, 200, 5, 35),
+    (181.5, 200, 5, 40),  # upside down
+    (178.0, 150, 3, 60),  # upside down, and a coarse scan
+])
+def test_the_small_qr_code_reads_from_a_poor_scan(layout, clean_sheet, angle, dpi, blur, quality):
+    img = _poor_scan(clean_sheet, angle, dpi, blur, quality, seed=int(dpi + angle))
+    page = read_page_image(img, layout, dpi=dpi)
+    assert page.qr == {"format": "MW2", "exam": "20270617-P", "var": "1", "page": "12", "bk": "031"}
+    assert page.upside_down == (abs(angle) > 90)
+    assert "orientation_unknown" not in {p.code for p in page.problems}
+
+
+class _OldPage(SheetPage):
+    @property
+    def payload(self) -> str:
+        return f"MW1;exam={self.exam};var={self.variant};page={self.page};bk={self.booklet}"
+
+
+@pytest.mark.parametrize("angle", [1.0, 181.0])
+def test_a_page_printed_before_december_2026_still_reads(layout, tmp_path, angle):
+    from dataclasses import replace as changed
+
+    old = build_layout(changed(layout.params, qr_size=22.0, qr_left=168.0))
+    pdf = render_sheet_pdf([_OldPage(exam="TEST", booklet="007")], tmp_path / "old.pdf", old)
+    img = copier(render_pages(pdf)[0], angle=angle, scale=1.0, shift=(0, 0), seed=5)
+    page = read_page_image(img, layout, dpi=DPI)  # today's layout, with the small code
+    assert page.qr == {"format": "MW1", "exam": "TEST", "var": "0", "page": "1", "bk": "007"}
+    assert page.upside_down == (angle > 90)

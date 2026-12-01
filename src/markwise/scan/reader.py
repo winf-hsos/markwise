@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 import pymupdf
 
-from ..sheet.layout import BoxSpec, Layout, Rect, build_layout
+from ..sheet.layout import LEGACY_QR_SIZE, BoxSpec, Layout, Rect, build_layout
 from ..sheet.qr import parse_payload
 from .corners import find_corner_marks
 from .model import (
@@ -156,6 +156,18 @@ def _decode_qr(canvas: np.ndarray, rect: Rect) -> str | None:
         if text:
             return text
     return None
+
+
+def _find_qr(canvas: np.ndarray, rect: Rect) -> str | None:
+    """The QR code where the layout puts it, or else where pages printed before December 2026 have their larger one.
+
+    Both share the top right corner, so the darkness test for the orientation holds for old pages too: today's
+    region lies inside the old code, and the region opposite it inside the old blank one."""
+    text = _decode_qr(canvas, rect)
+    if text is None and rect.width < LEGACY_QR_SIZE:
+        old = Rect(rect.x + rect.width - LEGACY_QR_SIZE, rect.y, LEGACY_QR_SIZE, LEGACY_QR_SIZE)
+        text = _decode_qr(canvas, old)
+    return text
 
 
 # ---------------------------------------------------------------------------
@@ -395,11 +407,11 @@ def read_page_image(
 
     if flip:
         canvas, dark, corners = turn(canvas, dark, corners)
-    text = _decode_qr(canvas, qr_rect)
+    text = _find_qr(canvas, qr_rect)
     if text is None and not orientation_known:
         # The darkness test was undecided: try the other way round.
         c2, d2, k2 = turn(canvas, dark, corners)
-        text = _decode_qr(c2, qr_rect)
+        text = _find_qr(c2, qr_rect)
         if text is not None:
             canvas, dark, corners, flip = c2, d2, k2, not flip
     page.upside_down = flip

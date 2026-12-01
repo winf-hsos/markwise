@@ -73,7 +73,7 @@ def _read_back(printed, scanned):
                 ticked.add(box.id)
         result = read_page_image(img, layout, page_index=n, dpi=DPI)
         assert {b.id for b in result.boxes if b.state == TICKED} == ticked
-        assert f"var={info['variant']};page={page};bk={info['booklet']}" in result.qr_text
+        assert result.qr_text.endswith(f" {info['variant']} {page} {info['booklet']}")
         if page == 1 and not info["personal"]:
             assert result.student_number.startswith("0420")
 
@@ -233,14 +233,14 @@ def test_with_an_answer_sheet_each_shuffled_booklet_gets_its_question_booklet(sh
 
 
 def test_a_long_answer_area_runs_on_to_the_next_page(exam):
-    """Thirty lines do not fit on one page; they used to run off its foot, now they continue on the next one."""
+    """Forty lines do not fit on one page; they used to run off its foot, now they continue on the next one."""
     module = Module.around(exam.root)
     pool = module.open_pools()[0]
     task = pool.find(exam.questions[1].id)
-    task.data["lines"] = 30
+    task.data["lines"] = 40
     task.save()
-    bottom = (297 - 42) * 72 / 25.4
+    bottom = (297 - booklet.SCAN_BOTTOM) * 72 / 25.4
     with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
         lines = [(page.number, d["rect"]) for page in doc for d in page.get_drawings()
                  if d["rect"].width > 300 and d["rect"].height < 2]
-    assert len(lines) >= 30 and len({n for n, _ in lines}) == 2 and all(r.y1 <= bottom + 1 for _, r in lines)
+    assert len(lines) >= 40 and len({n for n, _ in lines}) == 2 and all(r.y1 <= bottom + 1 for _, r in lines)
