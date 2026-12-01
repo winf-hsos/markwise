@@ -53,6 +53,24 @@ def test_an_excel_export_with_the_name_in_one_column(exam, tmp_path):
         ("7654321", "Kim Lee", ""), ("1234567", "Muster", "Max")]
 
 
+def test_an_hisinone_export_with_a_title_line_above_the_headings(exam, tmp_path):
+    # the shape of the exam registrations HISinOne exports: tab-separated, quoted, Windows encoding, the exam in the
+    # first line, empty columns for grades and absence that the rows leave out
+    text = ('"12X3456-1-SV"\t"Erfundenes Modul"\t"Prüfungsleistung"\t""\t""\r\n'
+            '"Prüfungsnummer"\t"Matrikelnummer"\t"Vorname"\t"Mittelname"\t"Name"\t"Noten"\t"Abwesend (x)"\r\n'
+            '""\t"1000002"\t"Jörg"\t""\t"Übel"\r\n'
+            '""\t"1000001"\t"Ana"\t"Lu"\t"Abel-Berg"\r\n')
+    path = tmp_path / "12X3456-1-SV-Prüfungsleistung.txt"
+    path.write_bytes(text.encode("cp1252"))
+    header, rows = participants.read_table(path)
+    assert header[:3] == ["Prüfungsnummer", "Matrikelnummer", "Vorname"] and len(rows) == 2
+    assert participants.guess_columns(header) == {"student_number": "Matrikelnummer", "last_name": "Name",
+                                                  "first_name": "Vorname"}
+    participants.import_file(exam, path)
+    assert [(p.booklet, p.student_number, p.last_name, p.first_name) for p in participants.load(exam)] == [
+        (1, "1000001", "Abel-Berg", "Ana Lu"), (2, "1000002", "Übel", "Jörg")]
+
+
 def test_an_export_without_student_numbers_or_with_one_twice_is_refused(exam, tmp_path):
     with pytest.raises(ParticipantError) as refused:
         participants.import_file(exam, write_csv(tmp_path / "c.csv", "Name;Vorname\nA;B\n"))

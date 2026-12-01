@@ -1,6 +1,7 @@
 """The participants of an exam: imported from the export of the examination system, kept in the exam folder.
 
-The export is a CSV or Excel file with one row per participant. Which column holds the student number and which
+The export is a CSV, tab-separated text or Excel file with one row per participant. Lines above the column headings,
+such as the exam number and title HISinOne writes first, are skipped. Which column holds the student number and which
 the name differs between systems, so the import takes a mapping (student_number, and either name or last_name and
 first_name); `guess_columns` proposes one from the column headings, and the app remembers the one last used.
 
@@ -24,6 +25,8 @@ FILES = {"de": "Teilnehmende.csv", "en": "Participants.csv"}
 HEADINGS = {"de": ("Heft", "Matrikelnummer", "Nachname", "Vorname"),
             "en": ("Booklet", "Student number", "Last name", "First name")}
 FIELDS = ("student_number", "name", "last_name", "first_name")
+HEADER_SEARCH = 10  # how many lines at the top may come before the column headings
+MIDDLE_NAMES = ("mittelname", "middlename", "zweitname")
 
 # Column headings as examination systems and learning platforms write them, lower case, without punctuation.
 GUESSES = {
@@ -69,7 +72,11 @@ def _key(heading: str) -> str:
 
 
 def read_table(path: Path | str) -> tuple[list[str], list[list[str]]]:
-    """Column headings and rows of a CSV or Excel file; empty rows are left out."""
+    """Column headings and rows of a CSV, text or Excel file; empty rows are left out.
+
+    The headings are the first line among the top ones in which a student number column is recognised, or else the
+    first line, so that a title above the table does not count as headings.
+    """
     path = Path(path)
     if path.suffix.lower() in (".xlsx", ".xlsm"):
         import openpyxl
@@ -95,7 +102,8 @@ def read_table(path: Path | str) -> tuple[list[str], list[list[str]]]:
     rows = [row for row in rows if any(cell.strip() for cell in row)]
     if not rows:
         raise ParticipantError("participants_empty", f"{path.name} has no rows")
-    header, body = rows[0], rows[1:]
+    start = next((i for i, row in enumerate(rows[:HEADER_SEARCH]) if "student_number" in guess_columns(row)), 0)
+    header, body = rows[start], rows[start + 1:]
     width = len(header)
     return [h.strip() for h in header], [(row + [""] * width)[:width] for row in body]
 
@@ -108,7 +116,7 @@ def _cell(value) -> str:
 
 def guess_columns(header: list[str]) -> dict[str, str]:
     """A mapping field -> column heading from the headings alone."""
-    keys = {_key(h): h for h in header}
+    keys = {_key(h): h.strip() for h in header}
     out: dict[str, str] = {}
     for fieldname, guesses in GUESSES.items():
         for guess in guesses:
@@ -132,6 +140,7 @@ def rows_to_people(header: list[str], rows: list[list[str]], columns: dict[str, 
     if number is None:
         raise ParticipantError("participants_no_number", "which column holds the student number?")
     last, first, whole = index("last_name"), index("first_name"), index("name")
+    middle = next((i for i, h in enumerate(header) if _key(h) in MIDDLE_NAMES), None)
     if last is None and whole is None:
         raise ParticipantError("participants_no_name", "which column holds the name?")
     people, seen = [], set()
@@ -143,7 +152,8 @@ def rows_to_people(header: list[str], rows: list[list[str]], columns: dict[str, 
             raise ParticipantError("participants_duplicate", f"student number {student} appears twice", number=student)
         seen.add(student)
         if last is not None and first is not None:
-            people.append((student, row[last].strip(), row[first].strip()))
+            given = " ".join(part for part in (row[first].strip(), row[middle].strip() if middle is not None else "") if part)
+            people.append((student, row[last].strip(), given))
         else:
             name = row[last if last is not None else whole].strip()
             if "," in name:  # "Last, First"
