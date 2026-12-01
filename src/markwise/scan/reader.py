@@ -5,10 +5,11 @@ Pipeline per page:
 1. Render the PDF page at 300 dpi as greyscale (PyMuPDF).
 2. Find the four corner marks and warp the page onto a canvas in the layout's
    mark system (a fixed number of pixels per millimetre, with a margin).
-3. Decide the orientation: the QR code sits top right and the region opposite
-   to it is blank, so an upside-down page shows its dark QR area where the
-   blank region should be. Such pages are turned by 180 degrees.
-4. Decode the QR code.
+3. Read the page code in the footer (see ``markwise.sheet.code``); if it does
+   not read, turn the page by 180 degrees and read it again, as the code
+   reads only one way round. Pages printed before December 2026 carry a QR
+   code top right instead, which is tried the same way when there is no
+   page code.
 5. For every tick box, refine its position locally (the printed outline is
    searched up to two millimetres around its place, smoothed over the
    neighbouring boxes), then measure the ink in the inner area, which
@@ -25,7 +26,8 @@ import cv2
 import numpy as np
 import pymupdf
 
-from ..sheet.layout import LEGACY_QR_SIZE, BoxSpec, Layout, Rect, build_layout
+from ..sheet import code as page_code
+from ..sheet.layout import BoxSpec, Layout, Rect, build_layout
 from ..sheet.qr import parse_payload
 from .corners import find_corner_marks
 from .model import (
@@ -71,7 +73,8 @@ class Thresholds:
     local_search_mm: float = 0.35  # narrow search around the neighbours' shift
     neighbourhood_mm: float = 20.0  # radius of the neighbours pooled for that shift
     outline_score: float = 0.1  # minimum contrast of a printed outline that counts
-    qr_contrast: float = 0.12  # minimum darkness difference to tell orientation
+    code_contrast: float = 0.3  # minimum darkness between the black and white guard cells of the page code
+    code_search_mm: float = 1.5  # how far the page code is searched around its place
 
 
 # ---------------------------------------------------------------------------
@@ -122,14 +125,8 @@ def _darkness_map(canvas: np.ndarray, layout: Layout) -> tuple[np.ndarray, float
     return dark, white, black
 
 
-def _mean_in(dark: np.ndarray, rect: Rect) -> float:
-    x0, y0, x1, y1 = _rect_px(rect)
-    region = dark[max(y0, 0) : max(y1, 0), max(x0, 0) : max(x1, 0)]
-    return float(region.mean()) if region.size else 0.0
-
-
 # ---------------------------------------------------------------------------
-# QR code
+# QR code of pages printed before December 2026
 
 
 def _decode_qr(canvas: np.ndarray, rect: Rect) -> str | None:
@@ -158,16 +155,46 @@ def _decode_qr(canvas: np.ndarray, rect: Rect) -> str | None:
     return None
 
 
-def _find_qr(canvas: np.ndarray, rect: Rect) -> str | None:
-    """The QR code where the layout puts it, or else where pages printed before December 2026 have their larger one.
+# ---------------------------------------------------------------------------
+# Page code
 
-    Both share the top right corner, so the darkness test for the orientation holds for old pages too: today's
-    region lies inside the old code, and the region opposite it inside the old blank one."""
-    text = _decode_qr(canvas, rect)
-    if text is None and rect.width < LEGACY_QR_SIZE:
-        old = Rect(rect.x + rect.width - LEGACY_QR_SIZE, rect.y, LEGACY_QR_SIZE, LEGACY_QR_SIZE)
-        text = _decode_qr(canvas, old)
-    return text
+
+def _read_code(dark: np.ndarray, layout: Layout, t: "Thresholds", exams=()) -> dict[str, str] | None:
+    """The page code in the footer, or None.
+
+    The corner marks place it to within a millimetre or so; the reader tries small shifts around that place,
+    nearest first, and measures the middle of every cell. The guard cells, black and white at known places, set
+    the threshold, and every cell has to be clearly one or the other, so that text or a smudge is not taken for a
+    code; the CRC then rejects what is left."""
+    rect = layout.code
+    n = page_code.CELLS
+    integral = cv2.integral(dark)
+    ppm = CANVAS_PX_PER_MM
+    cell = rect.width / n
+    steps = np.arange(-t.code_search_mm, t.code_search_mm + 1e-9, 0.25)
+    shifts = sorted(((dx, dy) for dx in steps for dy in steps), key=lambda s: s[0] ** 2 + s[1] ** 2)
+    h, w = dark.shape
+    for dx, dy in shifts:
+        x0, y0 = _to_canvas(rect.x + dx, rect.y + dy + 0.2 * rect.height)
+        y1 = int(round(y0 + 0.6 * rect.height * ppm))
+        y0 = int(round(y0))
+        xs = [int(round(x0 + (i + f) * cell * ppm)) for i in range(n) for f in (0.25, 0.75)]
+        if y0 < 0 or y1 >= h or xs[0] < 0 or xs[-1] >= w or y1 <= y0:
+            continue
+        a, b = np.array(xs[0::2]), np.array(xs[1::2])
+        sums = integral[y1, b] - integral[y0, b] - integral[y1, a] + integral[y0, a]
+        means = sums / np.maximum((b - a) * (y1 - y0), 1)
+        ones, zeros = means[page_code.ONES], means[page_code.ZEROS]
+        if ones.min() - zeros.max() < t.code_contrast:
+            continue
+        low, high = float(zeros.mean()), float(ones.mean())
+        mid, band = (low + high) / 2, (high - low) / 4
+        if np.any(np.abs(means - mid) < band):
+            continue
+        data = page_code.decode([int(m > mid) for m in means], exams)
+        if data is not None:
+            return data
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -366,13 +393,15 @@ def read_page_image(
     dpi: float = RENDER_DPI,
     keep_image: bool = False,
     layout_for=None,
+    exams=(),
 ) -> PageResult:
     """Read one page given as a greyscale image rendered at ``dpi``.
 
-    ``layout_for``, if given, is called with the decoded QR payload (or None) once the page is straightened, and
+    ``layout_for``, if given, is called with the decoded page code (or None) once the page is straightened, and
     returns the layout whose boxes are to be read, or None to read none: a booklet's pages each have their own boxes,
-    and only the QR code says which page of which booklet this is. ``layout`` then only needs the frame (corner
-    marks and QR code), which is the same on every page."""
+    and only the page code says which page of which booklet this is. ``layout`` then only needs the frame (corner
+    marks and page code), which is the same on every page. ``exams`` are the exam codes the page may belong to:
+    the page code carries only a check of it (see ``markwise.sheet.code.decode``)."""
     layout = layout or build_layout()
     t = thresholds or Thresholds()
     page = PageResult(page_index=page_index, pixels_per_mm=CANVAS_PX_PER_MM, margin_mm=CANVAS_MARGIN_MM)
@@ -395,39 +424,40 @@ def read_page_image(
     if white - black < 60:
         page.problems.append(Problem("low_contrast", "Sehr geringer Kontrast zwischen Papier und Tinte."))
 
-    # Orientation from the QR region versus the blank region opposite to it.
-    qr_rect = layout.qr
-    opposite = qr_rect.rotated_180(layout.width, layout.height)
-    qr_dark, opp_dark = _mean_in(dark, qr_rect), _mean_in(dark, opposite)
-    flip = opp_dark - qr_dark > t.qr_contrast
-    orientation_known = abs(opp_dark - qr_dark) > t.qr_contrast
-
+    # The page code reads only one way round, which tells the orientation; pages printed before December 2026
+    # have a QR code instead, tried the same way.
     def turn(c: np.ndarray, d: np.ndarray, cs: np.ndarray):
         return cv2.rotate(c, cv2.ROTATE_180), cv2.rotate(d, cv2.ROTATE_180), cs[[2, 3, 0, 1]]
 
-    if flip:
-        canvas, dark, corners = turn(canvas, dark, corners)
-    text = _find_qr(canvas, qr_rect)
-    if text is None and not orientation_known:
-        # The darkness test was undecided: try the other way round.
+    flip, text = False, None
+    data = _read_code(dark, layout, t, exams)
+    if data is None:
         c2, d2, k2 = turn(canvas, dark, corners)
-        text = _find_qr(c2, qr_rect)
-        if text is not None:
-            canvas, dark, corners, flip = c2, d2, k2, not flip
+        data = _read_code(d2, layout, t, exams)
+        if data is not None:
+            canvas, dark, corners, flip = c2, d2, k2, True
+    if data is None:
+        text = _decode_qr(canvas, layout.qr)
+        if text is None:
+            c2, d2, k2 = turn(canvas, dark, corners)
+            text = _decode_qr(c2, layout.qr)
+            if text is not None:
+                canvas, dark, corners, flip = c2, d2, k2, True
     page.upside_down = flip
     page.corners_px = [(round(float(x), 1), round(float(y), 1)) for x, y in corners]
 
-    if text is None:
-        page.problems.append(Problem("qr_unreadable", "QR-Code nicht lesbar; die Seite ist nicht zugeordnet."))
-        if not orientation_known:
-            page.problems.append(
-                Problem("orientation_unknown", "Lage der Seite unklar; sie wurde als aufrecht angenommen.")
-            )
-    else:
+    if data is not None:
+        page.qr, page.qr_text = data, page_code.describe(data)
+    elif text is not None:
         page.qr_text = text
         page.qr = parse_payload(text)
         if page.qr is None:
             page.problems.append(Problem("qr_foreign", f"QR-Code gehört nicht zu Markwise: {text!r}"))
+    else:
+        page.problems.append(Problem("qr_unreadable", "Seitencode nicht lesbar; die Seite ist nicht zugeordnet."))
+        page.problems.append(
+            Problem("orientation_unknown", "Lage der Seite unklar; sie wurde als aufrecht angenommen.")
+        )
 
     if layout_for is not None:
         layout = layout_for(page.qr) or replace(layout, boxes=[])
@@ -443,12 +473,13 @@ def read_pdf(
     layout: Layout | None = None,
     thresholds: Thresholds | None = None,
     keep_images: bool = False,
+    exams=(),
 ) -> ScanResult:
     """Read every page of a scanned PDF."""
     layout = layout or build_layout()
     result = ScanResult(source=str(path))
     for index, gray in enumerate(pdf_page_images(path)):
         result.pages.append(
-            read_page_image(gray, layout, index, thresholds, RENDER_DPI, keep_image=keep_images)
+            read_page_image(gray, layout, index, thresholds, RENDER_DPI, keep_image=keep_images, exams=exams)
         )
     return result

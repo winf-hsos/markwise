@@ -43,10 +43,10 @@ def debug_image(page: PageResult, layout: Layout) -> np.ndarray:
         if b.state != EMPTY:
             label = f"{b.fill_ratio:.2f}" + (f" {b.reason}" if b.reason else "")
             cv2.putText(img, label, (p0[0], p1[1] + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.55, colour, 1, cv2.LINE_AA)
-    qr = layout.qr
-    cv2.rectangle(img, _px(page, qr.x, qr.y), _px(page, qr.x + qr.width, qr.y + qr.height), (200, 80, 0), 2)
+    for r in (layout.code, layout.qr):  # the page code, and where older prints have their QR code
+        cv2.rectangle(img, _px(page, r.x, r.y), _px(page, r.x + r.width, r.y + r.height), (200, 80, 0), 2)
     for mx, my in layout.mark_centres:
         cv2.drawMarker(img, _px(page, mx, my), (0, 0, 255), cv2.MARKER_CROSS, 40, 2)
-    status = f"QR: {page.qr_text or 'nicht gelesen'}" + ("  (Seite stand auf dem Kopf)" if page.upside_down else "")
+    status = f"Code: {page.qr_text or 'nicht gelesen'}" + ("  (Seite stand auf dem Kopf)" if page.upside_down else "")
     cv2.putText(img, status, (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (200, 80, 0), 2, cv2.LINE_AA)
     return img

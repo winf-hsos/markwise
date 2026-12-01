@@ -12,7 +12,7 @@ from pathlib import Path
 import typst
 
 from .layout import Layout, SheetParams, answer_column_lefts, answer_row_top, build_layout
-from .qr import encode_payload, qr_svg
+from . import code as page_code
 
 FONTS = '("Arial", "Liberation Sans", "DejaVu Sans")'
 
@@ -48,8 +48,9 @@ class SheetPage:
     title: str = "Markwise · Antwortbogen"
 
     @property
-    def payload(self) -> str:
-        return encode_payload(self.exam, self.variant, self.page, self.booklet)
+    def cells(self) -> list[int]:
+        """The page code (the variant is not in it: the print records it per booklet)."""
+        return page_code.encode(self.exam, self.page, self.booklet)
 
 
 def _mm(value: float) -> str:
@@ -90,10 +91,11 @@ def _page_source(layout: Layout, page: SheetPage) -> str:
     info = f"Prüfung {page.exam} · Variante {page.variant} · Bogen {page.booklet} · Seite {page.page}"
     out.append(_place(22, 18.5, f"text(size: 9pt, {_string(info)})"))
 
-    # QR code.
-    qx, qy = layout.to_page(layout.qr.x, layout.qr.y)
-    svg = qr_svg(page.payload)
-    out.append(_place(qx, qy, f'image(bytes({_string(svg)}), format: "svg", width: {_mm(layout.qr.width)})'))
+    # Page code in the footer.
+    code = layout.code
+    cx, cy = layout.to_page(code.x, code.y)
+    svg = page_code.svg(page.cells, p.code_cell, p.code_height)
+    out.append(_place(cx, cy, f'image(bytes({_string(svg)}), format: "svg", width: {_mm(code.width)})'))
 
     # Student number: handwriting boxes (not scanned), digit labels, tick grid.
     out.append(_label(p.student_left - 6, 25.5, 60, 4, "Matrikelnummer", "left + horizon", 9))
@@ -131,9 +133,9 @@ def _page_source(layout: Layout, page: SheetPage) -> str:
         y = answer_row_top(p, row)
         out.append(_label(lefts[col], y, p.label_width - 2, p.box_size, str(q), "right + horizon", 9))
 
-    # Footer between the bottom marks.
+    # Footer between the bottom marks, left of the page code.
     footer = f"Markwise · {page.exam} · Bogen {page.booklet} · Seite {page.page} · bitte nicht knicken"
-    out.append(_label(40, p.page_height - 10.5, p.page_width - 80, 4, footer, "center + horizon", 7))
+    out.append(_label(22, p.code_top - 0.5, 90, 4, footer, "left + horizon", 7))
     return "".join(out)
 
 

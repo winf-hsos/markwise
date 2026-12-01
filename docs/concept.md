@@ -25,7 +25,7 @@ Examiners who set paper exams with multiple-choice and free-text questions today
 | Module folder | `module.toml` in the folder where the examiner keeps the module's exams; every exam in a folder of its own below it | which pools a module draws from, its examination regulations, and its exams with participants, scans and grades |
 | Search index | SQLite, stored locally for each user (never in the shared folder) | fast search and statistics; rebuilt from the files at any time |
 | Typesetting | Typst, used as a Python package | exam booklets, answer booklets, answer keys, marking guides, inspection copies as PDF |
-| Scan reading | PyMuPDF (pages from the scanner's PDF) and OpenCV (corner marks, QR codes, tick boxes) | reading ticks and point strips |
+| Scan reading | PyMuPDF (pages from the scanner's PDF) and OpenCV (corner marks, page codes, tick boxes) | reading ticks and point strips |
 | Agent interface | a command-line program (`markwise check`, `build`, `grade`, `question create/update/delete`, all with JSON output) and, while the app runs, a local HTTP interface on 127.0.0.1 | lets an AI agent maintain questions and run steps with the same rules as the interface |
 | Installation | an installer (PyInstaller and Inno Setup) from the end of November 2026, when a colleague starts testing on a second computer; until then a Python environment for the author | |
 | Languages | the interface in German and English, switchable, German by default | |
@@ -101,14 +101,14 @@ For multiple-choice exams under § 5 (3) of the general examination regulations,
 **Participants.** Import the list of registered participants from the export of the examination system (name and student number, as CSV or Excel). On the first import Markwise asks which column is which and remembers it. Names and results live only in the exam's folder, never in the question pool.
 
 **Personalised or anonymous answer booklets.** Both are possible, personalised is the default.
-- *Personalised* (default): one answer booklet per registered participant, generated from the imported list. Name and student number are printed on the cover, and the QR code on every page already belongs to that participant, so nothing has to be read from handwriting.
+- *Personalised* (default): one answer booklet per registered participant, generated from the imported list. Name and student number are printed on the cover, and the page code on every page already belongs to that participant, so nothing has to be read from handwriting.
 - *Anonymous*: answer booklets without a name. The cover carries a tick grid for the student number, which the scan reads; a handwritten name field is there for the examiner, not for the scan. Uncertain digits go into the doubtful cases.
 - In a personalised exam a few anonymous booklets are printed as spares for late registrations and spoilt booklets.
 
 **Printing.**
 - Where the answers go is chosen per exam (decision 12). With a separate answer sheet: an exam booklet with the questions (not scanned) and an answer booklet that is scanned: first the tick boxes for all multiple-choice questions, then one answer area per free-text question with a grey point strip "for examiners only" next to it (boxes 0, 1, 2 … up to the maximum, a box for ½ if half points are allowed, two rows for tens and units when the maximum is large).
 - With the answers below the questions there is one booklet: the tick boxes stand right below each question and the answer area below each free-text question, and the whole booklet is scanned. Where the boxes land depends on the length of the questions, so Markwise reads their positions from the typeset booklet instead of using a fixed grid.
-- Every scanned page carries four corner marks and a QR code with exam, variant, page and booklet number.
+- Every scanned page carries four corner marks and a page code in the footer with a check of the exam code, the page and the booklet number (the variant of each booklet is in the print's `layout.json`). Pages printed before December 2026 carry a QR code instead.
 - Markwise typesets the booklets with Typst and asks the typeset document where each box landed; these positions go into `layout.json` in the exam's print folder, next to the PDFs, and the reader takes them from there. Each copy has an even number of pages so that double-sided printing starts it on a new sheet.
 - One print-ready PDF for the copier, the answer key, an examiner's copy, and a marking guide per free-text question (expected answer and notes for partial credit).
 
@@ -116,7 +116,7 @@ For multiple-choice exams under § 5 (3) of the general examination regulations,
 
 **Marking free text.** The examiner marks the free-text answers on paper with the marking guide and ticks the points in the point strip.
 
-**Scanning.** The answer booklets are scanned at the copier into a PDF (300 dpi, greyscale) and dropped into Markwise. Each page is identified by its QR code, straightened by its corner marks and read: ticks and point strips in one pass. Problems go into a list (unknown page, missing page, page read twice).
+**Scanning.** The answer booklets are scanned at the copier into a PDF (300 dpi, greyscale) and dropped into Markwise. Each page is identified by its page code, straightened by its corner marks and read: ticks and point strips in one pass. Problems go into a list (unknown page, missing page, page read twice).
 
 **Doubtful cases.** Only uncertain marks are shown (half-filled, corrected, crossed out, an empty point strip), as an image crop next to the reading. The examiner decides by keyboard; every decision is logged. An empty point strip is never silently counted as zero.
 

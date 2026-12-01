@@ -188,7 +188,7 @@ def test_a_portrait_figure_leaves_room_for_every_marker_on_the_page(module):
         q.save()
         exam.add(module, pool.root, q.id)
     exam.save()
-    bottom = (297 - 42) * 72 / 25.4  # the scan margin at the foot of the page
+    bottom = (297 - booklet.SCAN_BOTTOM) * 72 / 25.4  # the scan margin at the foot of the page
     with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
         rows = [(page.number, r) for page in doc for r in page.search_for(")")]
         figures = [r for page in doc for x in page.get_images() for r in page.get_image_rects(x[0]) if r.height > 100]

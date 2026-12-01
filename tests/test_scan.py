@@ -31,7 +31,8 @@ from markwise.scan import (
     read_page_image,
     read_pdf,
 )
-from markwise.sheet import Layout, SheetPage, build_layout, encode_payload, parse_payload, render_sheet_pdf
+from markwise.sheet import Layout, SheetPage, build_layout, parse_payload, render_sheet_pdf
+from markwise.sheet import code as page_code
 from markwise.sheet.layout import BoxSpec
 
 DPI = 300
@@ -198,7 +199,7 @@ def layout() -> Layout:
 
 @pytest.fixture(scope="module")
 def scan(tmp_path_factory, layout):
-    """Three filled sheets: upright, upside down, and one without QR and one mark."""
+    """Three filled sheets: upright, upside down, and one without page code and one mark."""
     tmp = tmp_path_factory.mktemp("scan")
     pages = [SheetPage(exam="TEST", booklet=bk, title="Markwise · Testbogen") for bk in STUDENT_NUMBERS]
     sheet_pdf = render_sheet_pdf(pages, tmp / "sheet.pdf", layout)
@@ -206,8 +207,8 @@ def scan(tmp_path_factory, layout):
     scanned = []
     for img, bk in zip(clean, STUDENT_NUMBERS):
         fill_page(img, layout, STUDENT_NUMBERS[bk])
-    # Page 3: QR code and bottom-right corner mark missing.
-    q = layout.qr
+    # Page 3: page code and bottom-right corner mark missing.
+    q = layout.code
     blank_out(clean[2], layout, q.x - 1, q.y - 1, q.width + 2, q.height + 2)
     s = layout.params.mark_size
     blank_out(clean[2], layout, layout.width - s, layout.height - s, 2 * s, 2 * s)
@@ -217,31 +218,30 @@ def scan(tmp_path_factory, layout):
     scanned.append(copier(clean[2], angle=-2.0, scale=0.985, shift=(5, 10), seed=3))
     path = tmp / "scan.pdf"
     write_scan_pdf(scanned, path)
-    return read_pdf(path, layout, keep_images=True)
+    return read_pdf(path, layout, keep_images=True, exams=("TEST",))
 
 
 # ---------------------------------------------------------------------------
 # Tests
 
 
-def test_payload_round_trip():
-    text = encode_payload("TEST", 0, 1, "001")
-    assert text == "MW2 TEST 0 1 001"
-    assert parse_payload(text) == {"format": "MW2", "exam": "TEST", "var": "0", "page": "1", "bk": "001"}
-    assert parse_payload("something else") is None
-    assert parse_payload("MW2 TEST 0 1") is None
+def test_page_code_round_trip():
+    cells = page_code.encode("20270617-P", 12, "031")
+    assert len(cells) == page_code.CELLS == 56
+    assert page_code.decode(cells, ["OTHER", "20270617-P"]) == {
+        "format": "MW3", "exam": "20270617-P", "page": "12", "bk": "031"}
+    assert page_code.decode(cells)["exam"] == f"#{page_code.exam_check('20270617-P'):04x}"  # another exam
+    assert page_code.decode(cells[::-1]) is None  # upside down
+    for i in range(len(cells)):  # a single wrong cell
+        assert page_code.decode(cells[:i] + [1 - cells[i]] + cells[i + 1:], ["20270617-P"]) is None
+    with pytest.raises(ValueError):
+        page_code.encode("X", 200, 1)
 
 
 def test_codes_printed_before_december_2026_are_still_understood():
     old = "MW1;exam=20270617-P;var=2;page=12;bk=031"
     assert parse_payload(old) == {"format": "MW1", "exam": "20270617-P", "var": "2", "page": "12", "bk": "031"}
-
-
-def test_the_payload_fits_a_version_2_code():
-    import segno
-
-    code = segno.make_qr(encode_payload("20270617-AAIP", 12, 24, "180"), error="m")
-    assert code.version == 2 and code.mode == "alphanumeric"
+    assert parse_payload("something else") is None
 
 
 def test_layout_json_round_trip(layout, tmp_path):
@@ -283,7 +283,7 @@ def test_pages_identified(scan):
     p1, p2, p3 = scan.pages
     assert p1.qr["bk"] == "001" and not p1.upside_down
     assert p2.qr["bk"] == "002" and p2.upside_down
-    assert p1.qr_text == "MW2 TEST 0 1 001"
+    assert p1.qr_text == "MW3 TEST 1 001"
     codes3 = {p.code for p in p3.problems}
     assert "qr_unreadable" in codes3
     assert "corner_mark_estimated" in codes3
@@ -355,7 +355,7 @@ def _poor_scan(img: np.ndarray, angle: float, dpi: int, blur: int, quality: int,
 @pytest.fixture(scope="module")
 def clean_sheet(layout, tmp_path_factory):
     tmp = tmp_path_factory.mktemp("small_qr")
-    pdf = render_sheet_pdf([SheetPage(exam="20270617-P", variant=1, page=12, booklet="031")], tmp / "s.pdf", layout)
+    pdf = render_sheet_pdf([SheetPage(exam="20270617-P", page=12, booklet="031")], tmp / "s.pdf", layout)
     return render_pages(pdf)[0]
 
 
@@ -368,25 +368,25 @@ def clean_sheet(layout, tmp_path_factory):
 ])
 def test_the_small_qr_code_reads_from_a_poor_scan(layout, clean_sheet, angle, dpi, blur, quality):
     img = _poor_scan(clean_sheet, angle, dpi, blur, quality, seed=int(dpi + angle))
-    page = read_page_image(img, layout, dpi=dpi)
-    assert page.qr == {"format": "MW2", "exam": "20270617-P", "var": "1", "page": "12", "bk": "031"}
+    page = read_page_image(img, layout, dpi=dpi, exams=("20270617-P",))
+    assert page.qr == {"format": "MW3", "exam": "20270617-P", "page": "12", "bk": "031"}
     assert page.upside_down == (abs(angle) > 90)
     assert "orientation_unknown" not in {p.code for p in page.problems}
 
 
-class _OldPage(SheetPage):
-    @property
-    def payload(self) -> str:
-        return f"MW1;exam={self.exam};var={self.variant};page={self.page};bk={self.booklet}"
-
-
 @pytest.mark.parametrize("angle", [1.0, 181.0])
 def test_a_page_printed_before_december_2026_still_reads(layout, tmp_path, angle):
-    from dataclasses import replace as changed
+    """Such a page has no page code but a 22 mm QR code top right, where `layout.qr` says."""
+    import segno
 
-    old = build_layout(changed(layout.params, qr_size=22.0, qr_left=168.0))
-    pdf = render_sheet_pdf([_OldPage(exam="TEST", booklet="007")], tmp_path / "old.pdf", old)
-    img = copier(render_pages(pdf)[0], angle=angle, scale=1.0, shift=(0, 0), seed=5)
-    page = read_page_image(img, layout, dpi=DPI)  # today's layout, with the small code
+    img = render_pages(render_sheet_pdf([SheetPage(exam="TEST", booklet="007")], tmp_path / "old.pdf", layout))[0]
+    blank_out(img, layout, layout.code.x - 1, layout.code.y - 1, layout.code.width + 2, layout.code.height + 2)
+    qr = segno.make_qr("MW1;exam=TEST;var=0;page=1;bk=007", error="m")
+    rows = np.array([[0 if dark else 255 for dark in row] for row in qr.matrix], np.uint8)
+    size = round(layout.qr.width * PX_PER_MM)
+    x, y = (round(v * PX_PER_MM) for v in layout.to_page(layout.qr.x, layout.qr.y))
+    img[y: y + size, x: x + size] = cv2.resize(rows, (size, size), interpolation=cv2.INTER_NEAREST)
+    img = copier(img, angle=angle, scale=1.0, shift=(0, 0), seed=5)
+    page = read_page_image(img, layout, dpi=DPI)
     assert page.qr == {"format": "MW1", "exam": "TEST", "var": "0", "page": "1", "bk": "007"}
     assert page.upside_down == (angle > 90)

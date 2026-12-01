@@ -1,7 +1,7 @@
 """Typeset an exam with Typst: the question booklet, the answer sheet or the booklet with the boxes right below each
 question, and the answer key.
 
-Pages that are scanned carry the four corner marks and the QR code of the answer sheet (see `markwise.sheet`); the
+Pages that are scanned carry the four corner marks and the page code of the answer sheet (see `markwise.sheet`); the
 first page of each booklet also carries the tick grid for the student number. Every tick box holds an invisible
 marker. After typesetting, Typst reports where each marker landed, so the positions the scan reader looks at come
 from the typeset booklet itself, whatever the length of the questions. They are written to `layout.json` next to
@@ -32,7 +32,7 @@ from .module import Module
 from .pool import Pool
 from .shuffle import LETTERS, Variant, label as variant_label, make_variant, variant_of_booklet
 from .sheet.layout import BoxSpec, Layout, Rect, SheetParams
-from .sheet.qr import encode_payload, qr_svg
+from .sheet import code as page_code
 from .sheet.render import PEN_HINT, example_marks
 from . import formulas
 from .text import unwrap
@@ -45,10 +45,10 @@ LAYOUT_FILE = "layout.json"
 PACKAGES = Path(__file__).parent / "typst"
 MITEX = '#import "@preview/mitex:0.2.7": mi, mitex\n'
 
-# Where the content of a scanned page may go: clear of the marks, the QR code (17 to 30 mm from the top) and the
-# region opposite the QR code (267 to 280 mm), which the reader keeps blank to tell an upside-down page.
-SCAN_TOP = 33
-SCAN_BOTTOM = 32
+# Where the content of a scanned page may go: below the header (to 21 mm from the top) and above the footer with
+# the corner marks and the page code (from 282 mm).
+SCAN_TOP = 26
+SCAN_BOTTOM = 22
 SCAN_MARGINS = f"(top: {SCAN_TOP}mm, bottom: {SCAN_BOTTOM}mm, left: 22mm, right: 22mm)"
 # The cover's text starts below the student number grid, which sits in the page background.
 COVER_TOP = 108
@@ -161,7 +161,7 @@ MONTHS_EN = ("January", "February", "March", "April", "May", "June", "July", "Au
 
 def format_date(value: str, lang: str) -> str:
     """The exam date as people write it in the exam's language: 21.01.2027 in German, January 21, 2027 in English.
-    The ISO form stays in exam.toml and the QR codes; anything that is not a valid date is printed as it is."""
+    The ISO form stays in exam.toml and the page codes; anything that is not a valid date is printed as it is."""
     try:
         day = date.fromisoformat(value)
     except (TypeError, ValueError):
@@ -545,13 +545,15 @@ def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note
 
 
 def _scanned_page_setup(exam_code: str, words: dict, title: str) -> str:
-    """Page set-up for scanned pages: corner marks, QR code per page, and on each booklet's first page either the
+    """Page set-up for scanned pages: corner marks, page code per page, and on each booklet's first page either the
     grid for the student number with a line for the name, or the participant's name and student number.
 
-    The caller defines `pages-per-booklet`, `qrs` (QR code SVG by "booklet place-page") and `booklets` (per place
+    The caller defines `pages-per-booklet`, `codes` (page code SVG by "booklet place-page") and `booklets` (per place
     in the PDF: number, group, name, student); without them yet, placeholders of the same size stand in."""
     p = PARAMS
     marks = ", ".join(f"({cx}mm, {cy}mm)" for cx, cy in p.mark_centres_page)
+    code_width = round(page_code.CELLS * p.code_cell, 3)
+    code_left = round(p.code_right - code_width, 3)
     grid = []
     for pos in range(p.student_digits):
         x = p.student_left + pos * p.student_col_pitch
@@ -590,16 +592,16 @@ def _scanned_page_setup(exam_code: str, words: dict, title: str) -> str:
         "  let bk = booklet-of(abs)\n"
         "  let info = booklets.at(bk - 1, default: (number: str(bk), group: \"\", name: none, student: none))\n"
         "  let key = str(bk) + \"-\" + str(pb)\n"
-        f"  place(top + left, dx: {p.qr_left}mm, dy: {p.qr_top}mm, if key in qrs {{ image(bytes(qrs.at(key)), "
-        f"format: \"svg\", width: {p.qr_size}mm) }} else {{ rect(width: {p.qr_size}mm, height: {p.qr_size}mm, "
+        f"  place(top + left, dx: {code_left}mm, dy: {p.code_top}mm, if key in codes {{ image(bytes(codes.at(key)), "
+        f"format: \"svg\", width: {code_width}mm) }} else {{ rect(width: {code_width}mm, height: {p.code_height}mm, "
         "stroke: 0.5pt + luma(85%)) })\n"
         f"  place(top + left, dx: 22mm, dy: 11.5mm, text(size: 11pt, weight: \"bold\", {_s(title)}))\n"
         f"  let group = if info.group != \"\" {{ {_s(' · ' + words['group'] + ' ')} + info.group }} else {{ \"\" }}\n"
         f"  place(top + left, dx: 22mm, dy: 17.5mm, text(size: 8.5pt, fill: luma(30%), "
         f"{_s(exam_code + ' · ' + words['booklet'] + ' ')} + info.number + group + {_s(' · ' + words['page'] + ' ')} "
         "+ str(pb)))\n"
-        f"  place(top + left, dx: 40mm, dy: {p.page_height - 10.5}mm, box(width: {p.page_width - 80}mm, "
-        f"align(center, text(size: 7pt, fill: luma(40%), {_s('Markwise · ' + exam_code + ' · ' + words['fold'])}))))\n"
+        f"  place(top + left, dx: 22mm, dy: {p.code_top - 0.5}mm, box(width: {code_left - 26}mm, height: 4mm, "
+        f"align(left + horizon, text(size: 7pt, fill: luma(40%), {_s('Markwise · ' + exam_code + ' · ' + words['fold'])}))))\n"
         f"  if pb == 1 and info.name != none {{ {person}; {person_note} }}\n"
         f"  else if pb == 1 {{ {'; '.join(grid)} }}\n"
         "})\n"
@@ -643,7 +645,7 @@ def _compile(body: str, build: Path, query: bool) -> Typeset:
 @dataclass
 class BookletPlan:
     place: int  # 1, 2 … in the PDF
-    number: int  # printed on the booklet and in its QR code
+    number: int  # printed on the booklet and in its page code
     variant: int
     person: participant_list.Participant | None = None
 
@@ -662,13 +664,13 @@ def plan_booklets(exam: Exam, count: int = 1) -> list[BookletPlan]:
             for place, (number, person) in enumerate(numbers, 1)]
 
 
-def _qr_dict(code: str, plans: list[BookletPlan], pages: int) -> str:
+def _code_dict(code: str, plans: list[BookletPlan], pages: int) -> str:
     entries = []
     for plan in plans:
         for pg in range(1, pages + 1):
-            svg = qr_svg(encode_payload(code, plan.variant, pg, f"{plan.number:03d}"))
+            svg = page_code.svg(page_code.encode(code, pg, plan.number), PARAMS.code_cell, PARAMS.code_height)
             entries.append(f"\"{plan.place}-{pg}\": {_s(svg)}")
-    return "#let qrs = (" + ", ".join(entries) + (",)" if len(entries) == 1 else ")") + "\n"
+    return "#let codes = (" + ", ".join(entries) + (",)" if len(entries) == 1 else ")") + "\n"
 
 
 def _booklets_dict(exam: Exam, plans: list[BookletPlan]) -> str:
@@ -693,12 +695,12 @@ class Scanned:
 def _scanned(contents: dict[int, str], setup: str, code: str, exam: Exam, plans: list[BookletPlan],
              build: Path) -> Scanned:
     """Typeset scanned booklets in two passes: first each variant once, to learn its length and where its boxes are;
-    then all booklets with their QR codes, each padded to the same even number of pages, so that the place of a page
+    then all booklets with their page codes, each padded to the same even number of pages, so that the place of a page
     in the scan says which booklet and page it is, and double-sided copies of two booklets never share a sheet."""
     variants = sorted(contents)
     # The marker that tells where a variant starts stays in the final booklets, so that both passes set the same.
     marked = {v: f"#metadata({v})<mwstart>\n" + contents[v] for v in variants}
-    head = "#let pages-per-booklet = 100000\n#let qrs = (:)\n#let booklets = ()\n"
+    head = "#let pages-per-booklet = 100000\n#let codes = (:)\n#let booklets = ()\n"
     first = _compile(head + setup + "\n#pagebreak()\n".join(marked[v] for v in variants), build, query=True)
     starts = sorted((s["page"], int(s["v"])) for s in first.starts)
     lengths = {v: (starts[i + 1][0] if i + 1 < len(starts) else first.pages + 1) - page
@@ -716,7 +718,7 @@ def _scanned(contents: dict[int, str], setup: str, code: str, exam: Exam, plans:
         v = max(s for s in starts if s[0] <= box["page"])[1]
         boxes[v].append({**box, "page": box["page"] - start_of[v] + 1})
     parts = [marked[plan.variant] + "\n#pagebreak()#hide[.]\n" * (per_booklet - lengths[plan.variant]) for plan in plans]
-    full = (f"#let pages-per-booklet = {per_booklet}\n" + _qr_dict(code, plans, per_booklet) + _booklets_dict(exam, plans)
+    full = (f"#let pages-per-booklet = {per_booklet}\n" + _code_dict(code, plans, per_booklet) + _booklets_dict(exam, plans)
             + setup + "\n#pagebreak()\n".join(parts))
     final = _compile(full, build, query=False)
     expected = per_booklet * len(plans)
@@ -753,7 +755,7 @@ def page_layout(layout_file: Path | str, page: int, variant: int = 0, student: b
         entries = data["boxes"]
     p = PARAMS
     tl, tr, br, _ = p.mark_centres_page
-    qr = Rect(p.qr_left - tl[0], p.qr_top - tl[1], p.qr_size, p.qr_size)
+    qr = Rect(p.qr_left - tl[0], p.qr_top - tl[1], p.qr_size, p.qr_size)  # where older prints have their QR code
     boxes = [BoxSpec(**{k: v for k, v in b.items() if k != "page"}) for b in entries if b["page"] == page]
     return Layout(params=p, width=tr[0] - tl[0], height=br[1] - tl[1], origin=tl, qr=qr, boxes=boxes)
 
@@ -762,7 +764,7 @@ def page_layout(layout_file: Path | str, page: int, variant: int = 0, student: b
 
 
 def exam_code(exam: Exam) -> str:
-    """A short identifier for the QR codes: the date and the initials of the title."""
+    """A short identifier for the page codes (and the codes of older prints): the date and the initials of the title."""
     initials = "".join(word[0] for word in re.findall(r"[A-Za-zÄÖÜäöü0-9]+", exam.title))[:5].upper()
     return f"{exam.date.replace('-', '')}-{initials or 'EX'}"
 

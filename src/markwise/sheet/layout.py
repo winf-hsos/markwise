@@ -2,7 +2,7 @@
 
 All layout parameters live in :class:`SheetParams`. :func:`build_layout` turns
 them into a :class:`Layout` that lists every printed element the scanner cares
-about (corner marks, QR code, tick boxes). The same layout drives the Typst
+about (corner marks, page code, tick boxes). The same layout drives the Typst
 renderer and the scan reader, so positions are never duplicated.
 
 Coordinates in a :class:`Layout` are millimetres in the *mark system*: the
@@ -19,11 +19,9 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-LAYOUT_VERSION = 1
+from . import code as page_code
 
-# Pages printed before December 2026 carry a 22 mm QR code with the same top right corner as today's smaller one;
-# the reader looks there when it finds no code in the expected place.
-LEGACY_QR_SIZE = 22.0
+LAYOUT_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -62,12 +60,18 @@ class SheetParams:
     student_col_pitch: float = 6.5
     student_row_pitch: float = 6.0
 
-    # QR code (top right). The opposite corner region, rotated by 180 degrees,
-    # must stay blank: the reader uses the contrast between both to tell an
-    # upside-down page from an upright one. 13 mm hold the 25 modules of a
-    # version 2 code at 0.52 mm each.
-    qr_size: float = 13.0
-    qr_left: float = 177.0
+    # Page code (see markwise.sheet.code): a row of cells in the footer, between
+    # the bottom corner marks and level with them, ending 4 mm left of the
+    # right one.
+    code_cell: float = 1.4  # width of a cell
+    code_height: float = 3.0
+    code_right: float = 191.0  # right edge, page coordinates
+    code_top: float = 283.0
+
+    # Where pages printed before December 2026 carry their QR code instead
+    # (top right); the reader looks there when it finds no page code.
+    qr_size: float = 22.0
+    qr_left: float = 168.0
     qr_top: float = 17.0
 
     @property
@@ -103,15 +107,6 @@ class Rect:
     width: float
     height: float
 
-    def rotated_180(self, frame_width: float, frame_height: float) -> "Rect":
-        """The same rectangle after turning the page by 180 degrees."""
-        return Rect(
-            frame_width - self.x - self.width,
-            frame_height - self.y - self.height,
-            self.width,
-            self.height,
-        )
-
 
 @dataclass(frozen=True)
 class Layout:
@@ -139,6 +134,14 @@ class Layout:
     def mark_centres(self) -> list[tuple[float, float]]:
         """Corner mark centres in the mark system: TL, TR, BR, BL."""
         return [(0.0, 0.0), (self.width, 0.0), (self.width, self.height), (0.0, self.height)]
+
+    @property
+    def code(self) -> Rect:
+        """The page code's row of cells, in the mark system."""
+        p = self.params
+        width = page_code.CELLS * p.code_cell
+        x, y = self.from_page(p.code_right - width, p.code_top)
+        return Rect(x, y, width, p.code_height)
 
     def answer_boxes(self) -> list[BoxSpec]:
         return [b for b in self.boxes if b.kind == "answer"]

@@ -1,7 +1,7 @@
 """Reading the scanned booklets of an exam, and the doubtful cases.
 
 The examiner drops one or more PDFs from the copier into the exam. Each PDF is copied into the exam's folder
-`Scans`, and each of its pages is read once: the QR code says which page of which booklet it is, and the boxes of
+`Scans`, and each of its pages is read once: the page code says which page of which booklet it is, and the boxes of
 exactly that page, as `layout.json` of the last print lists them, are measured. What was read goes into
 `Scans/readings.json`; a further PDF (a second batch, a page scanned again) adds its pages.
 
@@ -151,7 +151,8 @@ def _page_record(result: PageResult, source: str, booklet_info: dict | None, cro
     record = {
         "source": source, "index": result.page_index, "exam": qr.get("exam"), "booklet": qr.get("bk"),
         "page": int(qr["page"]) if qr.get("page", "").isdigit() else None,
-        "variant": int(qr["var"]) if qr.get("var", "").lstrip("-").isdigit() else None,
+        "variant": (booklet_info["variant"] if booklet_info  # older prints also have it in their QR code
+                    else int(qr["var"]) if qr.get("var", "").lstrip("-").isdigit() else None),
         "problems": [{"code": p.code, "message": p.message} for p in result.problems if p.code != "student_number_empty"
                      and p.code not in ("student_number_unclear", "student_number_short")],
         "student_number": result.student_number,
@@ -241,7 +242,8 @@ def read_scan(exam: Exam, pdf: Path | str, progress=None) -> dict:
             _chosen["layout"] = layout_for(qr)
             return _chosen["layout"]
 
-        result = read_page_image(gray, frame, index, dpi=RENDER_DPI, keep_image=True, layout_for=remember)
+        result = read_page_image(gray, frame, index, dpi=RENDER_DPI, keep_image=True, layout_for=remember,
+                                 exams=(code,))
         info = booklets.get((result.qr or {}).get("bk")) if (result.qr or {}).get("exam") == code else None
         boxes = chosen["layout"].boxes if chosen.get("layout") else []
         pages.append(_page_record(result, stored.name, info, folder / CROPS, boxes))
@@ -347,7 +349,7 @@ def summary(exam: Exam) -> dict:
     for rec in data["pages"]:
         where = {"file": rec["source"], "page": rec["index"] + 1}
         own = [p for p in rec["problems"] if p["code"] not in ("qr_unreadable", "orientation_unknown")]
-        if rec["exam"] is None:  # no QR code read: why, as far as the reader knows
+        if rec["exam"] is None:  # no page code read: why, as far as the reader knows
             problems.append({"code": "page_unassigned", "reasons": [p["code"] for p in rec["problems"]], **where})
             continue
         if rec["exam"] != code:

@@ -59,7 +59,8 @@ def _tick(img, layout, box):
 def _read_back(printed, scanned):
     """Tick the student number 0420 and every other box, then read each page: what comes back must be what was ticked."""
     layout_file = printed.folder / booklet.LAYOUT_FILE
-    booklets = json.loads(layout_file.read_text(encoding="utf-8"))["booklets"]
+    data = json.loads(layout_file.read_text(encoding="utf-8"))
+    booklets = data["booklets"]
     for n, img in enumerate(_pages(scanned)):
         page = n % printed.pages_per_booklet + 1
         info = booklets[n // printed.pages_per_booklet]
@@ -71,9 +72,9 @@ def _read_back(printed, scanned):
             if wanted:
                 _tick(img, layout, box)
                 ticked.add(box.id)
-        result = read_page_image(img, layout, page_index=n, dpi=DPI)
+        result = read_page_image(img, layout, page_index=n, dpi=DPI, exams=(data["exam"],))
         assert {b.id for b in result.boxes if b.state == TICKED} == ticked
-        assert result.qr_text.endswith(f" {info['variant']} {page} {info['booklet']}")
+        assert result.qr == {"format": "MW3", "exam": data["exam"], "page": str(page), "bk": info["booklet"]}
         if page == 1 and not info["personal"]:
             assert result.student_number.startswith("0420")
 

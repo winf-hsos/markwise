@@ -1,4 +1,4 @@
-"""Scan reading: corner marks, orientation, QR code and tick boxes."""
+"""Scan reading: corner marks, orientation, page code and tick boxes."""
 
 from .debug import crop_box, debug_image
 from .model import (
