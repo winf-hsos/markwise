@@ -37,7 +37,7 @@ def text_of(pdf: bytes) -> str:
 def test_the_preview_is_one_sample_and_leaves_the_print_folder_alone(exam):
     pdf = booklet.preview_exam(exam, stamp="21.01.2027 09:00:00")
     text = text_of(pdf)
-    assert "Preview, not for handing out" in text and "09:00:00" in text and "Question 1" in text
+    assert "Preview, not for handing out" in text and "09:00:00" in text and "is the sky?" in text and "Question 1" not in text
     assert not (exam.root / "Print").exists()
     exam.answers = "sheet"
     exam.save()

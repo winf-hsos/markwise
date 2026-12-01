@@ -158,7 +158,8 @@ def test_sections_head_their_questions_in_the_booklet_and_the_key(exam):
                              for p in pymupdf.open(printed.folder / name)).split())
     assert text.count("Part A") >= 3 and "Tick the boxes." in text  # cover, booklet, key
     pages = " ".join(" ".join(p.get_text() for p in pymupdf.open(printed.folder / "Exam booklet.pdf")[1:]).split())
-    assert pages.index("Part A") < pages.index("Question 1") < pages.index("Part B") < pages.index("Question 2")
+    # the number stands bold left of the question text, without "Question"
+    assert pages.index("Part A") < pages.index("1 What colour is the sky?") < pages.index("Part B") < pages.index("2 Mix")
     assert "Empty part" not in text
     assert "Part B 2 points" in text  # the cover lists the parts with their points
 
@@ -229,3 +230,17 @@ def test_with_an_answer_sheet_each_shuffled_booklet_gets_its_question_booklet(sh
     starts = [i for i, p in enumerate(booklets) if "Shuffled" in p.get_text() and "Datum" in p.get_text()]
     assert len(starts) == 4 and all(i % 2 == 0 for i in starts)  # each booklet starts on a right-hand page
     _read_back(printed, printed.folder / "Antwortbogen.pdf")
+
+
+def test_a_long_answer_area_runs_on_to_the_next_page(exam):
+    """Thirty lines do not fit on one page; they used to run off its foot, now they continue on the next one."""
+    module = Module.around(exam.root)
+    pool = module.open_pools()[0]
+    task = pool.find(exam.questions[1].id)
+    task.data["lines"] = 30
+    task.save()
+    bottom = (297 - 42) * 72 / 25.4
+    with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
+        lines = [(page.number, d["rect"]) for page in doc for d in page.get_drawings()
+                 if d["rect"].width > 300 and d["rect"].height < 2]
+    assert len(lines) >= 30 and len({n for n, _ in lines}) == 2 and all(r.y1 <= bottom + 1 for _, r in lines)

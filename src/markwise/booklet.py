@@ -324,6 +324,7 @@ LABEL_EXTRA = 38  # mm for heading and a stem of up to three lines of a labellin
 SIDE_FIGURE = 40  # per cent of the text width for a portrait figure beside the rows of a labelling question
 OPTION_GAP = 8  # mm between the two columns of short options
 QUESTION_GAP = 7  # mm between two questions
+NUMBER_COLUMN = 8  # mm for the question number left of the question
 
 
 def exam_words(lang: str, items: list[Item]) -> dict:
@@ -379,15 +380,15 @@ def _code(item: Item) -> str:
             f"raw(block: true{lang}, {_s(item.code.rstrip())}))\n")
 
 
-def _heading(item: Item, words: dict) -> str:
+def _stem(item: Item, words: dict) -> str:
+    """The question text with the points right of its first line, then, unless the cover says it once for every
+    question of this kind, what kind of answer is expected."""
     unit = words["point"] if item.points == 1 else words["points"]
-    # what kind of answer is expected, unless the cover says it once for every question of this kind
     shown = item.type in ("single", "multiple", "labels") and item.type not in words.get("on_cover", ())
     hint = words[item.type] if shown else ""
-    return (f"#block(below: 2mm, grid(columns: (1fr, auto), "
-            f"text(weight: \"bold\", {_s(f'{words['question']} {item.number}')}), "
-            f"text(size: 9pt, fill: luma(35%), {_s(f'{item.points:g} {unit}')})))\n"
-            + (f"#text(size: 8.5pt, fill: luma(40%), {_s(hint)})\n\n" if hint else ""))
+    return (f"#grid(columns: (1fr, auto), column-gutter: 4mm, [{markdown(item.stem)}], "
+            f"pad(top: 0.15em, text(size: 9pt, fill: luma(35%), {_s(f'{item.points:g} {unit}')})))\n"
+            + (f"#block(above: 1.5mm, text(size: 8.5pt, fill: luma(40%), {_s(hint)}))\n" if hint else "\n"))
 
 
 def _point_strip(item: Item, words: dict) -> str:
@@ -433,7 +434,8 @@ def _label_rows(item: Item, words: dict) -> str:
 
 
 def _lines(count: int) -> str:
-    return (f"#block(width: 100%, breakable: false, stack(spacing: 0mm, "
+    # the lines may run on to the next page, so that a long answer area never runs off the foot of one
+    return (f"#block(width: 100%, breakable: true, stack(spacing: 0mm, "
             + ", ".join(["block(width: 100%, height: 8mm, stroke: (bottom: 0.4pt + luma(70%)))"] * max(count, 1))
             + "))\n")
 
@@ -441,7 +443,7 @@ def _lines(count: int) -> str:
 def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free_text_answers: bool) -> str:
     """One question; with `boxes` the tick boxes stand left of the options and free text gets its answer area."""
     beside = (free_text_answers and item.type == "labels" and len(item.figures) == 1 and not item.code.strip())
-    out = [_heading(item, words), markdown(item.stem), "\n\n"]
+    out = [_stem(item, words)]
     if not beside:
         out += [_figures(item, names), _code(item)]
     if item.type in ("single", "multiple"):
@@ -452,7 +454,7 @@ def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free
             text = f"[{markdown(option['text'])}]"
             texts.append(text)
             cells.append(f"({mark}, text(weight: \"bold\", \"{option['id']}\"), {text})")
-        out.append(f"#block(inset: (left: 2mm), mwoptions(({', '.join(texts)},), ({', '.join(cells)},)))\n")
+        out.append(f"#mwoptions(({', '.join(texts)},), ({', '.join(cells)},))\n")
     elif beside:
         # the figure and its rows decide in Typst whether they stand side by side, from the figure's shape
         out.append(f"#mwlabelled(\"{names[item.figures[0]]}\", {FIGURE_HEIGHT}mm, {figure_height(item):g}mm, "
@@ -466,7 +468,9 @@ def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free
         out.append(f"#text(size: 9pt, style: \"italic\", {_s(words['free_text_here'].format(n=item.number))})\n")
     # A choice or labelling question stays on one page with its figure; a free-text question may run on with its lines.
     breakable = "true" if item.type == "free_text" else "false"
-    return f"#block(breakable: {breakable}, below: {QUESTION_GAP}mm, [{''.join(out)}])\n"
+    # the number in bold left of the question, everything else indented beside it
+    return (f"#block(breakable: {breakable}, below: {QUESTION_GAP}mm, grid(columns: ({NUMBER_COLUMN}mm, 1fr), "
+            f"text(weight: \"bold\", \"{item.number}\"), [{''.join(out)}]))\n")
 
 
 def _points(value: float, words: dict) -> str:
