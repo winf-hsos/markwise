@@ -93,7 +93,9 @@ def test_the_answer_key_names_every_term_and_its_alternatives(module):
     text = pymupdf.open(key).load_page(0).get_text()
     assert "circle (also: round)" in text and "square" in text
     sheet = next(p for p in printed.files if p.name == "Answer sheet.pdf")
-    assert "Examiners only" in "".join(page.get_text() for page in pymupdf.open(sheet))
+    sheet_text = " ".join("".join(page.get_text() for page in pymupdf.open(sheet)).split())
+    # what the examiner's boxes mean stands once on the answer sheet, not above every question
+    assert "for the examiners only, from left to right for ✓ right, ½ half right and ✗ wrong" in sheet_text
 
 
 def test_each_marker_is_read_marked_and_graded(module, tmp_path):
@@ -140,27 +142,38 @@ def test_each_marker_is_read_marked_and_graded(module, tmp_path):
     assert grading.write_results(exam).exists()
 
 
-def test_each_examiner_sign_stands_over_its_box(module):
+def test_the_cover_says_once_what_every_question_of_a_kind_expects(module):
+    """Hints and the meaning of the examiner's boxes stand once on the cover instead of at every question; with
+    single and multiple choice mixed, each choice question keeps its own hint, so that the cover gives nothing away."""
     pool = module.open_pools()[0]
     q = labelling(pool)
-    exam = Exam.create(module, "Mock Exam", "2027-01-21", "de", "inline", author="")
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    exam.add(module, pool.root, "co-002")
     exam.add(module, pool.root, q.id)
     exam.save()
-    with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
-        page = next(p for p in doc if p.search_for("✓"))
-        signs = [page.search_for(sign)[0] for sign in ("✓", "½", "✗")]
-        size = booklet.BOX * 72 / 25.4
-        boxes = [d["rect"] for d in page.get_drawings()
-                 if d["rect"].y0 > signs[0].y1 and abs(d["rect"].width - size) < 0.5 and abs(d["rect"].height - size) < 0.5]
-        first = sorted((b for b in boxes if abs(b.y0 - min(b.y0 for b in boxes)) < 1), key=lambda b: b.x0)
-    assert len(first) == 3
-    for sign, box in zip(signs, first):
-        assert abs((sign.x0 + sign.x1) / 2 - (box.x0 + box.x1) / 2) < 0.6
+
+    def pages():
+        with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
+            return [" ".join(page.get_text().split()) for page in doc]
+
+    cover, *rest = pages()
+    kind = booklet.item_of(pool, "co-002", "en").type
+    assert f"In every choice question: {booklet.WORDS['en'][kind]}" in cover
+    assert "from left to right for ✓ right, ½ half right and ✗ wrong" in cover
+    body = " ".join(rest)
+    assert booklet.WORDS["en"][kind] not in body and "next to each marker" not in body and "Examiners only" not in body
+    other = next(qid for qid, t in ((p.stem, booklet.item_of(pool, p.stem, "en").type)
+                                    for p in pool.questions_dir.glob("*/*.yaml"))
+                 if t in ("single", "multiple") and t != kind)
+    exam.add(module, pool.root, other)
+    exam.save()
+    cover, *rest = pages()
+    assert "In every choice question" not in cover and booklet.WORDS["en"][kind] in " ".join(rest)
 
 
 def test_a_portrait_figure_leaves_room_for_every_marker_on_the_page(module):
     """A tall figure printed at the usual width pushed the rows of a labelling question past the bottom of the page,
-    where they lay on top of each other; now the figure gets narrower instead."""
+    where they lay on top of each other; now a portrait figure stands left of the rows, at most as tall as allowed."""
     pool = module.open_pools()[0]
     img = np.full((900, 600, 3), 255, np.uint8)  # portrait, like a drawing of a lung
     cv2.rectangle(img, (100, 100), (500, 800), (60, 60, 60), 4)
@@ -181,4 +194,4 @@ def test_a_portrait_figure_leaves_room_for_every_marker_on_the_page(module):
         figures = [r for page in doc for x in page.get_images() for r in page.get_image_rects(x[0]) if r.height > 100]
     assert len(rows) >= 16 and all(r.y1 < bottom for _, r in rows)
     assert len(figures) == 2 and all(r.height <= booklet.FIGURE_HEIGHT * 72 / 25.4 + 1 for r in figures)
-    assert figures[1].height < figures[0].height  # twelve rows leave less room than four
+    assert all(r.x0 > figures[0].x1 for _, r in rows if r.y0 > figures[0].y0)  # the rows stand right of it

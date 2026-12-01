@@ -68,6 +68,12 @@ WORDS = {
         "pen": PEN_HINT["de"],
         "single": "Genau eine Antwort ist richtig.", "multiple": "Eine oder mehrere Antworten sind richtig.",
         "labels": "Schreiben Sie zu jeder Markierung den passenden Begriff.",
+        "choice_all": "In allen Auswahlaufgaben gilt: {hint}",
+        "labels_cover": "In Beschriftungsaufgaben schreiben Sie zu jeder Markierung den passenden Begriff auf die "
+                        "Zeile.",
+        "examiner_boxes": "Die grauen Kästchen neben den Zeilen füllen nur die Prüfenden aus, von links nach rechts "
+                          "für {marks}.",
+        "mark_r": "✓ richtig", "mark_h": "½ halb richtig", "mark_w": "✗ falsch", "and": "und",
         "also": "auch",
         "sheet_note": "Kreuzen Sie Ihre Antworten auf dem Antwortbogen an. Nur der Antwortbogen wird bewertet.",
         "inline_note": "Kreuzen Sie Ihre Antworten direkt unter den Fragen an. Bitte trennen Sie keine Seiten heraus.",
@@ -92,6 +98,10 @@ WORDS = {
         "pen": PEN_HINT["en"],
         "single": "Exactly one answer is correct.", "multiple": "One or more answers are correct.",
         "labels": "Write the matching term next to each marker.",
+        "choice_all": "In every choice question: {hint}",
+        "labels_cover": "In labelling questions, write the matching term on the line next to each marker.",
+        "examiner_boxes": "The grey boxes beside the lines are for the examiners only, from left to right for {marks}.",
+        "mark_r": "✓ right", "mark_h": "½ half right", "mark_w": "✗ wrong", "and": "and",
         "also": "also",
         "sheet_note": "Tick your answers on the answer sheet. Only the answer sheet is marked.",
         "inline_note": "Tick your answers right below the questions. Please do not tear out any pages.",
@@ -286,13 +296,61 @@ def _preamble(lang: str) -> str:
         "  let natural = measure(image(path))\n"
         "  image(path, width: calc.min(region.width, cap * (natural.width / natural.height)))\n"
         "})\n"
+        # The options of a choice question: in two columns, read row by row, when every text fits on one line of a
+        # half column; otherwise one below the other. `cells` holds per option its box, letter and text.
+        f"#let mwoptions(texts, cells) = layout(region => {{\n"
+        f"  let half = (region.width - {OPTION_GAP}mm) / 2 - {BOX + 1.5 + 5 + 3}mm\n"
+        "  let short = texts.all(t => measure(t).width <= half)\n"
+        f"  if short {{ grid(columns: ({BOX + 1.5}mm, 5mm, 1fr, {BOX + 1.5}mm, 5mm, 1fr), row-gutter: 3.2mm, "
+        f"column-gutter: (1.5mm, 1.5mm, {OPTION_GAP}mm, 1.5mm, 1.5mm), ..cells.flatten()) }}\n"
+        f"  else {{ grid(columns: ({BOX + 1.5}mm, 5mm, 1fr), row-gutter: 3.2mm, column-gutter: 1.5mm, "
+        "..cells.flatten()) }\n"
+        "})\n"
+        # A labelling question's figure with its rows: a portrait figure stands left of the rows, so that the question
+        # is only as tall as the figure; any other figure stands above them as usual.
+        "#let mwlabelled(path, side, below, rows) = layout(region => {\n"
+        "  let natural = measure(image(path))\n"
+        f"  if natural.height > natural.width {{ grid(columns: ({SIDE_FIGURE}%, 1fr), column-gutter: 6mm, "
+        "align: (left + top, left + horizon), mwfigure(path, side), rows) }\n"
+        "  else { block(width: 70%, mwfigure(path, below)); rows }\n"
+        "})\n"
     )
 
 
 FIGURE_HEIGHT = 100  # mm: the tallest a figure is printed, so that a question with a portrait figure fits on a page
 PAGE_ROOM = 211  # mm of text height on a booklet page (297 mm less the scan margins)
 LABEL_ROW = 10.5  # mm per marker row of a labelling question
-LABEL_EXTRA = 45  # mm for heading, hint, a short stem and the examiner's heading of a labelling question
+LABEL_EXTRA = 38  # mm for heading and a stem of up to three lines of a labelling question
+SIDE_FIGURE = 40  # per cent of the text width for a portrait figure beside the rows of a labelling question
+OPTION_GAP = 8  # mm between the two columns of short options
+QUESTION_GAP = 7  # mm between two questions
+
+
+def exam_words(lang: str, items: list[Item]) -> dict:
+    """The words of the booklet for this exam, with `on_cover`: the kinds of question whose hint the cover gives
+    once instead of every question. Choice questions are said there when the exam has only one kind of them, so
+    that a hint at the question never gives away more than the cover; labelling questions always, with what the
+    examiner's boxes mean (`half_marks`: whether any of them allows half right)."""
+    words = dict(WORDS[lang])
+    choice = {i.type for i in items if i.type in ("single", "multiple")}
+    labels = [i for i in items if i.type == "labels"]
+    words["on_cover"] = (choice if len(choice) == 1 else set()) | ({"labels"} if labels else set())
+    words["half_marks"] = any(i.half_points for i in labels)
+    return words
+
+
+def _examiner_legend(words: dict) -> str:
+    marks = [words["mark_r"]] + ([words["mark_h"]] if words.get("half_marks") else []) + [words["mark_w"]]
+    return words["examiner_boxes"].format(marks=", ".join(marks[:-1]) + f" {words['and']} {marks[-1]}")
+
+
+def _cover_hints(words: dict) -> list[str]:
+    """What the cover says once for whole kinds of question."""
+    on = words.get("on_cover", set())
+    hints = [words["choice_all"].format(hint=words[kind]) for kind in ("single", "multiple") if kind in on]
+    if "labels" in on:
+        hints.append(f"{words['labels_cover']} {_examiner_legend(words)}")
+    return hints
 
 
 def figure_height(item: Item) -> float:
@@ -323,7 +381,9 @@ def _code(item: Item) -> str:
 
 def _heading(item: Item, words: dict) -> str:
     unit = words["point"] if item.points == 1 else words["points"]
-    hint = words[item.type] if item.type in ("single", "multiple", "labels") else ""
+    # what kind of answer is expected, unless the cover says it once for every question of this kind
+    shown = item.type in ("single", "multiple", "labels") and item.type not in words.get("on_cover", ())
+    hint = words[item.type] if shown else ""
     return (f"#block(below: 2mm, grid(columns: (1fr, auto), "
             f"text(weight: \"bold\", {_s(f'{words['question']} {item.number}')}), "
             f"text(size: 9pt, fill: luma(35%), {_s(f'{item.points:g} {unit}')})))\n"
@@ -355,14 +415,10 @@ def label_marks(half_points: bool) -> list[str]:
 
 def _label_rows(item: Item, words: dict) -> str:
     """A labelling question's answer: per marker its letter, a line to write the term on, and the examiner's boxes
-    right, (half,) wrong, in a grey column for examiners only."""
+    right, (half,) wrong, in a grey column; what the boxes mean, the cover says once for all questions."""
     marks = [(k, sign) for k, sign in LABEL_MARKS if k in label_marks(item.half_points)]
-    cells = len(marks)
-    head = ", ".join(f"align(center, text(size: 7pt, {_s(sign)}))" for _, sign in marks)
-    # fixed columns as wide as a box, so that each sign stands exactly over its box in the rows below
-    columns = f"({', '.join([f'{BOX}mm'] * cells)})"
-    rows = [f"[], [], align(center, text(size: 6.5pt, fill: luma(30%), {_s(words['examiners_only'])}))",
-            f"[], [], block(inset: (x: 2mm), grid(columns: {columns}, column-gutter: 2.2mm, {head}))"]
+    columns = f"({', '.join([f'{BOX}mm'] * len(marks))})"
+    rows = []
     for label in item.labels:
         lid = label["id"]
         boxes = ", ".join(f"mwbox(\"l{item.number}-{lid}-{k}\", kind: \"label\", q: {item.number}, "
@@ -371,10 +427,9 @@ def _label_rows(item: Item, words: dict) -> str:
                     "block(width: 100%, height: 9mm, stroke: (bottom: 0.4pt + luma(70%))), "
                     f"block(fill: luma(93%), inset: (x: 2mm, y: 2mm), radius: 1mm, "
                     f"grid(columns: {columns}, column-gutter: 2.2mm, {boxes}))")
-    # bottom-aligned, so that each marker's boxes stand level with its line; the examiner's column is centred under
-    # its heading, which may be wider than the boxes
+    # bottom-aligned, so that each marker's boxes stand level with its line
     return (f"#block(width: 100%, inset: (left: 2mm), grid(columns: (9mm, 1fr, auto), column-gutter: 4mm, "
-            f"align: (left + bottom, left + bottom, center + bottom), row-gutter: 1.5mm, {', '.join(rows)}))\n")
+            f"align: bottom, row-gutter: 1.5mm, {', '.join(rows)}))\n")
 
 
 def _lines(count: int) -> str:
@@ -385,15 +440,23 @@ def _lines(count: int) -> str:
 
 def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free_text_answers: bool) -> str:
     """One question; with `boxes` the tick boxes stand left of the options and free text gets its answer area."""
-    out = [_heading(item, words), markdown(item.stem), "\n\n", _figures(item, names), _code(item)]
+    beside = (free_text_answers and item.type == "labels" and len(item.figures) == 1 and not item.code.strip())
+    out = [_heading(item, words), markdown(item.stem), "\n\n"]
+    if not beside:
+        out += [_figures(item, names), _code(item)]
     if item.type in ("single", "multiple"):
-        rows = []
+        texts, cells = [], []
         for option in item.options:
             mark = (f"mwbox(\"q{item.number}{option['id']}\", q: {item.number}, opt: \"{option['id']}\")"
                     if boxes else "[]")
-            rows.append(f"{mark}, text(weight: \"bold\", \"{option['id']}\"), [{markdown(option['text'])}]")
-        out.append(f"#block(inset: (left: 2mm), grid(columns: ({BOX + 1.5}mm, 5mm, 1fr), row-gutter: 3.2mm, "
-                   f"column-gutter: 1.5mm, {', '.join(rows)}))\n")
+            text = f"[{markdown(option['text'])}]"
+            texts.append(text)
+            cells.append(f"({mark}, text(weight: \"bold\", \"{option['id']}\"), {text})")
+        out.append(f"#block(inset: (left: 2mm), mwoptions(({', '.join(texts)},), ({', '.join(cells)},)))\n")
+    elif beside:
+        # the figure and its rows decide in Typst whether they stand side by side, from the figure's shape
+        out.append(f"#mwlabelled(\"{names[item.figures[0]]}\", {FIGURE_HEIGHT}mm, {figure_height(item):g}mm, "
+                   f"[{_label_rows(item, words)}])\n")
     elif free_text_answers and item.type == "labels":
         out.append(_label_rows(item, words))
     elif free_text_answers:
@@ -403,7 +466,7 @@ def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free
         out.append(f"#text(size: 9pt, style: \"italic\", {_s(words['free_text_here'].format(n=item.number))})\n")
     # A choice or labelling question stays on one page with its figure; a free-text question may run on with its lines.
     breakable = "true" if item.type == "free_text" else "false"
-    return f"#block(breakable: {breakable}, below: 9mm, [{''.join(out)}])\n"
+    return f"#block(breakable: {breakable}, below: {QUESTION_GAP}mm, [{''.join(out)}])\n"
 
 
 def _points(value: float, words: dict) -> str:
@@ -465,7 +528,8 @@ def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note
         f"#grid(columns: 2, column-gutter: 6mm, row-gutter: 2.5mm, {rows})\n\n"
         f"#v(4mm)#block(width: 100%, inset: 4mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), [#text(weight: \"bold\", "
         f"{_s(words['how'])})#parbreak(){_how_to_tick(words)}#parbreak()"
-        f"#text(size: 9.5pt, {_s(note)})])\n"
+        + "".join(f"#text(size: 9.5pt, {_s(hint)})#parbreak()" for hint in _cover_hints(words))
+        + f"#text(size: 9.5pt, {_s(note)})])\n"
     )
 
 
@@ -734,13 +798,17 @@ def _answer_sheet(items: list[Item], words: dict, cover_space: str) -> str:
         rows.append(f"grid(columns: {len(cells)}, column-gutter: 3mm, align: horizon, {', '.join(cells)})")
     grid = (f"#text(weight: \"bold\", {_s(words['answers'])})\n\n#columns(2, gutter: 10mm)["
             + "".join(f"#block(below: 4.5mm, {row})" for row in rows) + "]\n") if rows else ""
+    # a labelling question's rows stay together, the lines of a free-text answer may run on
     answers = "".join(
-        f"#block(breakable: true, below: 9mm, [#text(weight: \"bold\", {_s(words['question'] + ' ' + str(i.number))})"
+        f"#block(breakable: {'false' if i.type == 'labels' else 'true'}, below: 9mm, "
+        f"[#text(weight: \"bold\", {_s(words['question'] + ' ' + str(i.number))})"
         f"#parbreak(){_label_rows(i, words) if i.type == 'labels' else _lines(i.lines) + _point_strip(i, words)}])\n"
         for i in free)
     # The answer sheet is what is filled in, so it says again how, with the same examples as the cover.
+    legend = f"#parbreak()#text(size: 9.5pt, {_s(_examiner_legend(words))})" if free and any(
+        i.type == "labels" for i in free) else ""
     rule = (f"#block(width: 100%, inset: 3mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), "
-            f"[{_how_to_tick(words)}])\n#v(4mm)\n")
+            f"[{_how_to_tick(words)}{legend}])\n#v(4mm)\n")
     return cover_space + rule + grid + ("#pagebreak()\n" + answers if answers else "")
 
 
@@ -752,7 +820,7 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
     module = module or Module.around(exam.root)
     items = items_of(exam, module)
     lang = exam.language if exam.language in WORDS else "de"
-    words, files = WORDS[lang], FILES[lang]
+    words, files = exam_words(lang, items), FILES[lang]
     folder = exam.root / files["folder"]
     code = exam_code(exam)
     plans = plan_booklets(exam, booklets)
@@ -837,7 +905,7 @@ def preview_exam(exam: Exam, module: Module | None = None, part: str = "booklet"
     module = module or Module.around(exam.root)
     items = items_of(exam, module, strict=False)  # a preview shows the exam also while it still has errors
     lang = exam.language if exam.language in WORDS else "de"
-    words = WORDS[lang]
+    words = exam_words(lang, items)
     code = exam_code(exam)
     plans = [BookletPlan(1, 1, 0)]
     shown = {0: variant_items(items, variant_for(exam, items, 0))}

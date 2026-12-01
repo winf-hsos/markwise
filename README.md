@@ -300,11 +300,13 @@ random part, only while Markwise runs, and no other computer can reach it.
 **Print** at the top of an exam typesets its booklets as PDF into the folder `Druck` of the exam (`Print` for an exam in English). With a participant list, every participant gets a booklet with name and student number printed on its first page, and the dialog asks how many spare booklets without a name to add for latecomers; without a list it asks how many anonymous booklets to make (as many as participants, plus a few spare). With a list, **Anonymous** in the dialog makes booklets without names all the same, as many as are registered plus the spares by default; the exam remembers the choice, and the names come from the list by the student number when the scans are read. The grid for the student number has seven columns: the cover asks to start at the far left and to leave the columns on the right empty for a shorter number. An exam that is not frozen yet can be printed for a trial, and the dialog says so.
 
 - With an **answer sheet**: `Klausurheft.pdf`, the question booklet, which is not scanned and is the same for everyone; `Antwortbogen.pdf`, one numbered answer sheet per copy with the tick boxes of all multiple-choice questions and, on its own page, an answer area with lines and a grey point strip "for examiners only" for each free-text question, and with a line and grey boxes per marker for each labelling question.
-- With the boxes **below the questions**: `Klausurheft mit Antworten.pdf`, one numbered booklet per copy, in which each multiple-choice question has its tick boxes right below it and each free-text question its lines and point strip; a labelling question has a line per marker with grey boxes ✓, ✗ (and ½ where half right is allowed) beside it, "for examiners only".
+- With the boxes **below the questions**: `Klausurheft mit Antworten.pdf`, one numbered booklet per copy, in which each multiple-choice question has its tick boxes right below it and each free-text question its lines and point strip; a labelling question has a line per marker with grey boxes for the examiner beside it.
 - `Lösungsschlüssel.pdf`, the answer key: every question with its correct options, the expected answer and marking notes of the free-text questions, and the term for each marker of a labelling question with the other terms that count as well. For a shuffled exam it adds the correct letters per group or per booklet.
 - `layout.json`: where every box landed on every page of every version, and which option each printed letter stands for, for reading the scans later. It holds booklet numbers but no names.
 
 Cover and answer key give the date as it is written in the exam's language, 21.01.2027 in a German exam and January 21, 2027 in an English one; the ISO form 2027-01-21 stays in `exam.toml`, the folder name and the QR codes. The cover of the booklet, and the answer sheet if there is one, say how to answer, with a small ticked box and a small blackened box as examples: tick a box to choose an answer, blacken it completely to take the answer back. They also ask for a dark ballpoint pen or fineliner in blue or black, and no pencil, felt-tip or erasable pen: a felt tip fills a box so far that it may need a look, pencil and erasable ink scan pale.
+
+The booklet is set to need as few pages as it can. Options that each fit on half a line stand in two columns, read row by row (a and b, then c and d); as soon as one is longer, all options of that question stand one below the other. What kind of answer a question expects is said once on the cover instead of at every question: "One or more answers are correct" (or "Exactly one") when all choice questions of the exam are of the same kind; in an exam that mixes them every choice question keeps its own hint, so that the cover never gives away more than the question. For labelling questions the cover says to write the term on the line, and what the grey boxes beside the lines mean for the examiner: from left to right ✓ right, ½ half right (only where allowed) and ✗ wrong; the answer sheet repeats it. A labelling question with a portrait figure has its rows to the right of the figure, so that it takes no more height than the figure.
 
 Every page that is scanned carries four corner marks and a QR code with the exam, the version, the page and the number of the copy; the first page of each anonymous copy has the tick grid for the student number and a field for the name, that of a personalised copy the name and student number. All copies have the same even number of pages, so that double-sided printing starts each copy on a new sheet. A choice question is never split across two pages. Each print replaces the last one in the folder; a PDF still open in another program stops it with a message. Once printed, the dialog lists the PDFs of the last print to open.
 
@@ -463,8 +465,8 @@ The command prints the check's findings for the question afterwards and ends wit
 
 A labelling question shows a figure, say from a textbook, whose labels are replaced by markers such as a), b), c) or
 1), 2), 3); students write the right term next to each marker instead of ticking. You prepare the figure with its
-markers yourself and add it like any other figure; Markwise prints below it one line per marker, in the order of the
-file, with grey boxes for the examiner beside it. The question lists for each marker the expected term and, if you
+markers yourself and add it like any other figure; Markwise prints below it, or beside a portrait figure, one line
+per marker, in the order of the file, with grey boxes for the examiner beside it. The question lists for each marker the expected term and, if you
 like, other terms that count as well:
 
 ```yaml
@@ -482,8 +484,9 @@ marking_notes: {de: Rechtschreibung zählt nicht., en: Spelling does not count.}
 A marker `id` is one to three letters or digits, printed as `a)`; a question has 1 to 12 of them. In the editor the
 plus below the markers adds the next letter (or the next number when the figure is numbered), the field on the left
 renames a marker and the bin removes it. The exam suggests one point per marker and warns when the points do not
-split into halves per marker. A figure is printed at most 10 cm high, and in a labelling question less the more
-markers it has, so that the figure and all its rows fit on one page; a portrait figure gets narrower instead.
+split into halves per marker. A figure is printed at most 10 cm high. A portrait figure stands left of the rows; any
+other figure stands above them and gets smaller the more markers there are, so that the whole question fits on
+one page.
 Labelling questions are meant for exams: the practice platform and the live quiz show
 only choice questions.
 

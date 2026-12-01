@@ -255,3 +255,35 @@ def test_the_interface_reads_decides_and_shows_only_crops_of_the_exam(shuffled, 
     assert api.scan_crop(str(shuffled.root), "../exam.toml")["code"] == "file_missing"
     assert api.decide_case(str(shuffled.root), case["key"], "empty")["data"]["open"] == 1
     assert api.read_scans(str(shuffled.root), [str(tmp_path / "scan.pdf")])["code"] == "scan_known"
+
+
+def test_short_options_stand_in_two_columns_and_are_read_there(tmp_path):
+    """Options that fit on half a line are printed in two columns, a b / c d, to save room; long ones stay one below
+    the other. The scan finds the boxes where they were printed, in either column."""
+    from test_draw import make_pool, question
+    long = {letter: {"de": f"Eine ausführlich formulierte Antwort {letter}, die eine halbe Zeile sprengt",
+                     "en": f"An answer {letter} phrased at such length that it does not fit half a line"}
+            for letter in "abcd"}
+    wide = question("al-002", "alpha")
+    for option in wide["options"]:
+        option["text"] = long[option["id"]]
+    make_pool(tmp_path / "pool", [question("al-001", "alpha"), wide])
+    module = Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
+    exam = Exam.create(module, "Columns", "2027-01-21", "de", "inline", author="")
+    exam.add(module, tmp_path / "pool", "al-001")
+    exam.add(module, tmp_path / "pool", "al-002")
+    exam.save()
+
+    def d_everywhere(img, layout, box, info, page):
+        if box.kind == "answer" and box.option == "d":
+            tick(img, layout, box)
+        elif box.kind == "student" and box.digit == box.digit_position + 1:
+            tick(img, layout, box)
+
+    images, layout = filled_in(exam, d_everywhere, booklets=1)
+    boxes = layout["variants"]["0"]["boxes"]
+    columns = {q: len({round(b["x"]) for b in boxes if b["question"] == q}) for q in (1, 2)}
+    rows = {q: len({round(b["y"]) for b in boxes if b["question"] == q}) for q in (1, 2)}
+    assert columns == {1: 2, 2: 1} and rows == {1: 2, 2: 4}
+    result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    assert result["problems"] == [] and result["booklets"][0]["answers"] == {1: ["d"], 2: ["d"]}
