@@ -11,6 +11,9 @@ export const app = $state({
   settings: null,
   workspace: { modules: [], pools: [] },
   llm: null, // { enabled, model, has_key }
+  update: null, // { current, latest, newer, error, program_folder } from the last look at GitHub
+  updateChecking: false,
+  updateOpen: false,
 });
 
 export async function load() {
@@ -22,10 +25,24 @@ export async function load() {
     ui.lang = settings.language;
     app.error = null;
     loadLlm();
+    if (settings.check_updates !== false) checkUpdate();
   } catch (err) {
     app.error = err.message;
   }
   app.loaded = true;
+}
+
+// Whether GitHub has a newer Markwise; in the background at start, or at once from the settings.
+export async function checkUpdate(force = false) {
+  app.updateChecking = true;
+  try {
+    app.update = await call("check_update", force);
+  } catch {
+    app.update = null;
+  } finally {
+    app.updateChecking = false;
+  }
+  return app.update;
 }
 
 // Whether help from the language model can be offered: switched on, a key stored, a model chosen.

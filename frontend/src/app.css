@@ -1144,3 +1144,24 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .results-scale .bar > span { display: block; height: 100%; background: var(--accent); }
 .results-scale .bar > span.fail { background: var(--red); }
 @media (max-width: 1100px) { .results-split { grid-template-columns: 1fr; } }
+
+/* --- newer releases --------------------------------------------------------- */
+.nav-update {
+  display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 10px; margin-bottom: 4px; width: 100%;
+  border: 0; border-radius: var(--radius-m); background: var(--accent-soft); color: var(--accent-strong);
+  font-weight: 600; cursor: pointer; text-align: left;
+}
+.nav-update:hover { filter: brightness(0.97); }
+.app.collapsed .nav-update { justify-content: center; padding-left: 0; padding-right: 0; }
+.dialog-foot .spacer { flex: 1; }
+.update { display: grid; gap: 14px; }
+.update-notes { max-height: 190px; overflow: auto; white-space: pre-line; font-size: 13px; line-height: 1.5;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.update-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 13.5px; line-height: 1.5; }
+.update-steps code, .update-saved code { display: block; margin: 2px 0; font-size: 12.5px; word-break: break-all; }
+.update-progress { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.update-progress .bar { height: 8px; background: var(--surface); border-radius: 4px; overflow: hidden; }
+.update-progress .bar > span { display: block; height: 100%; background: var(--accent); }
+.update-saved { display: flex; gap: 10px; padding: 10px 14px; border-radius: var(--radius-m); background: var(--green-soft, var(--surface)); font-size: 13px; }
+.update-saved > svg { flex: none; width: 18px; height: 18px; stroke: var(--green, currentColor); }
+.update-saved b { display: block; }

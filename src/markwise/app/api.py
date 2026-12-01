@@ -113,13 +113,18 @@ class Api:
     def __init__(self, window=None):
         self._window = window  # the pywebview window, for file dialogs; None when served over HTTP
         self._scan_progress = None  # while scans are read: which file and page
+        self._update = None  # the last answer from GitHub about newer releases, and when it came
+        self._update_at = 0.0
+        self._update_progress = None  # while a release is downloaded: bytes done and in all
 
     # --- basics ----------------------------------------------------------------------
 
     @_answer
     def info(self) -> dict:
+        from .. import updates
+        program = updates.program_folder()
         return {"version": __version__, "settings_file": str(user_settings.settings_file()),
-                "dialogs": self._window is not None}
+                "dialogs": self._window is not None, "program_folder": str(program) if program else ""}
 
     @_answer
     def get_settings(self) -> dict:
@@ -871,3 +876,52 @@ class Api:
         if sys.platform == "win32" and self._window is not None:
             os.startfile(path)  # noqa: S606 (a file Markwise just wrote into the exam folder)
         return str(path)
+
+    # --- newer releases ------------------------------------------------------------------
+
+    @_answer
+    def check_update(self, force: bool = False) -> dict:
+        """Whether GitHub has a newer release; asks at most every six hours unless `force`."""
+        import time
+        from .. import updates
+        if force or self._update is None or time.monotonic() - self._update_at > 6 * 3600:
+            self._update = updates.check()
+            self._update_at = time.monotonic()
+        return {**self._update, "program_folder": str(updates.program_folder() or ""),
+                "downloads": str(updates.downloads_folder())}
+
+    @_answer
+    def download_update(self) -> dict:
+        """Save the newest release's ZIP and the steps into the Downloads folder and show them in Explorer;
+        `update_progress` says how far it got meanwhile."""
+        from .. import updates
+        release = (self._update or {}).get("latest")
+        if not release or not self._update.get("newer"):
+            raise Refusal("update_none", "there is no newer release to download")
+        lang = user_settings.load().language
+        self._update_progress = {"done": 0, "total": int(release.get("size") or 0)}
+        try:
+            path = updates.download(release, progress=lambda done, total: self._update_progress.update(
+                done=done, total=total), lang=lang)
+        except updates.UpdateError as exc:
+            raise Refusal(exc.code, str(exc), **exc.params) from None
+        finally:
+            self._update_progress = None
+        if sys.platform == "win32" and self._window is not None:
+            import subprocess
+            subprocess.Popen(f'explorer /select,"{path}"')  # noqa: S602,S607 (shows the file Markwise just saved)
+        return {"zip": str(path), "steps": str(updates.steps_file(release, path, lang))}
+
+    @_answer
+    def update_progress(self) -> dict | None:
+        return self._update_progress
+
+    @_answer
+    def open_release_page(self) -> None:
+        """The page of the newest release on GitHub, in the browser."""
+        import webbrowser
+        from .. import updates
+        url = ((self._update or {}).get("latest") or {}).get("url") or updates.RELEASE_PAGES
+        if not url.startswith(updates.RELEASE_PAGES):
+            raise Refusal("update_link", f"{url} is not a page of Markwise's releases")
+        webbrowser.open(url)

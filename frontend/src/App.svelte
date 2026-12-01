@@ -8,6 +8,7 @@
   import Settings from "./pages/Settings.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
   import HelpDialog from "./components/HelpDialog.svelte";
+  import UpdateDialog from "./components/UpdateDialog.svelte";
   import Tour from "./components/Tour.svelte";
   import TourOffer from "./components/TourOffer.svelte";
   import { guide } from "./lib/guide.svelte.js";
@@ -77,6 +78,7 @@
 </div>
 <ConfirmDialog />
 <HelpDialog />
+<UpdateDialog />
 <Tour />
 <TourOffer />
 <div class="toast" class:show={toast.visible} role="status" aria-live="polite">{toast.text}</div>

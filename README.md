@@ -62,6 +62,18 @@ markwise --version
 
 In PowerShell the activation script is `.venv\Scripts\Activate.ps1`; if the execution policy blocks it, use the full path instead. All examples below assume an activated environment.
 
+### New versions
+
+At start, Markwise asks GitHub whether a newer release has been published and, if so, shows **Version … available** above **Settings** in the side menu. The button opens what is new and the steps to update. Markwise does not replace itself, because a running program cannot overwrite its own files, and a helper script writing into the program folder is exactly what endpoint protection software quarantines. Instead, **Download** saves `Markwise-<version>.zip` into your Downloads folder, writes a text file `Markwise <version> - so aktualisieren.txt` (or `… - how to update.txt`) with the same steps next to it, and shows both in Explorer, so the steps are at hand once Markwise is closed:
+
+1. Close Markwise.
+2. Rename the current program folder, for example `Markwise` to `Markwise alt` (right-click, **Rename**).
+3. Unpack the ZIP with a right-click and **Extract All …**, entering the folder that held the program folder as the destination. A folder `Markwise` with `Markwise.exe` appears there again.
+4. Start `Markwise.exe` in the new folder. A Markwise pinned to the taskbar or in the Start menu starts the new version, since the folder has the same name. If Windows says *Windows protected your PC*, click **More info** and then **Run anyway**.
+5. When everything works, delete the renamed old folder.
+
+The dialog and the text file fill in the folders of your computer. Settings, question pools, modules and exams are not touched: they live in `%APPDATA%\Markwise` and in the folders where you created them, not in the program folder. **Settings** shows the result of the last check under **New versions**, checks again on request and can switch the check at start off. When Markwise runs from the repository, it shows the new version too but offers no download; update with `git pull` and `pip install -e .` there.
+
 ## Opening the app
 
 ```
@@ -600,7 +612,7 @@ Print the filled sheets without scaling and scan them as above; this tests print
 
 ## Privacy
 
-Markwise runs on your computer and sends nothing anywhere, unless you switch on the language model; then the text and figures of the question you are working on go to OpenAI when you press **Check with AI** or **Propose other numbers**, and nothing else. Question pools contain no personal data. Names, student numbers, scans and grades exist only in the exam folders below a module folder, which belongs where only authorised people have access, as exam documents do today.
+Markwise runs on your computer and sends nothing anywhere except two kinds of request. At start it asks the public GitHub API for the releases of this repository (see [New versions](#new-versions)); the request carries only what every web request carries, the address of your computer, and names Markwise and its version, and **Settings** switches it off. And if you switch on the language model, then the text and figures of the question you are working on go to OpenAI when you press **Check with AI** or **Propose other numbers**, and nothing else. Question pools contain no personal data. Names, student numbers, scans and grades exist only in the exam folders below a module folder, which belongs where only authorised people have access, as exam documents do today.
 
 This repository holds code, documentation and invented test data only. Real exams, scans, participant lists and grades never go into it.
 

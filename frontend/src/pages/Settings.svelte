@@ -1,6 +1,6 @@
 <script>
   import { t } from "../lib/i18n.svelte.js";
-  import { app, updateSettings } from "../lib/state.svelte.js";
+  import { app, checkUpdate, updateSettings } from "../lib/state.svelte.js";
   import { refreshAllQuestions } from "../lib/questions.svelte.js";
   import { transportName } from "../lib/api.js";
   import LanguageModelSettings from "../components/LanguageModelSettings.svelte";
@@ -12,6 +12,13 @@
 
 
   const changed = $derived(examiner.trim() !== (app.settings?.examiner ?? ""));
+  const updateStatus = $derived(
+    app.updateChecking ? t("settings.updatesChecking")
+      : !app.update ? ""
+      : app.update.error ? t("settings.updatesOffline")
+      : app.update.newer ? t("settings.updatesNewer", { version: app.update.latest.version })
+      : t("settings.updatesCurrent", { version: app.update.current }),
+  );
 
   async function setLanguage(lang) {
     await updateSettings({ language: lang });
@@ -70,6 +77,21 @@
           <dt>{t("settings.file")}</dt><dd class="small">{app.info?.settings_file}</dd>
           <dt>{t("settings.bridge")}</dt><dd>{transport ? t("settings.bridge." + transport) : ""}</dd>
         </dl>
+        <div class="row-item" data-tour="settings-updates">
+          <div class="text">
+            <b>{t("settings.updates")}</b>
+            <span class="hint">{updateStatus || t("settings.updatesHint")}</span>
+          </div>
+          <div class="control">
+            <label class="check-line"><input type="checkbox" checked={app.settings?.check_updates !== false}
+              onchange={(e) => updateSettings({ check_updates: e.currentTarget.checked })} />{t("settings.updatesAuto")}</label>
+            {#if app.update?.newer}
+              <button class="btn primary" onclick={() => (app.updateOpen = true)}>{t("settings.updatesShow")}</button>
+            {:else}
+              <button class="btn" disabled={app.updateChecking} onclick={() => checkUpdate(true)}>{t("settings.updatesNow")}</button>
+            {/if}
+          </div>
+        </div>
       </div>
     </section>
   </div>

@@ -2,6 +2,7 @@
   import Icon from "./Icon.svelte";
   import { t } from "../lib/i18n.svelte.js";
   import { route } from "../lib/router.svelte.js";
+  import { app } from "../lib/state.svelte.js";
 
   let { ontoggle } = $props();
 
@@ -25,6 +26,10 @@
     <a href={"#" + path} title={t(label)} class:active={route.path === path}><Icon name={icon} /><span class="label">{t(label)}</span></a>
   {/each}
   <div class="spacer"></div>
+  {#if app.update?.newer}
+    <button class="nav-update" onclick={() => (app.updateOpen = true)} title={t("update.nav", { version: app.update.latest.version })}>
+      <Icon name="download" /><span class="label">{t("update.nav", { version: app.update.latest.version })}</span></button>
+  {/if}
   <a href="#/settings" title={t("nav.settings")} class:active={route.path === "/settings"}><Icon name="settings" /><span class="label">{t("nav.settings")}</span></a>
   <button class="nav-toggle" onclick={ontoggle} title={t("nav.toggle")} aria-label={t("nav.toggle")}>
     <Icon name="panel" /><span class="label">{t("nav.collapse")}</span>
