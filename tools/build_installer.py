@@ -88,6 +88,8 @@ def main() -> int:
         VERSION_INFO.format(v=", ".join(str(n) for n in numbers[:3]), version=__version__), encoding="utf-8")
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(ROOT / "dist"),
          "--workpath", str(ROOT / "build"), str(ROOT / "packaging" / "markwise.spec")])
+    # next to the exe, where .NET looks for it; PyInstaller would put data files into _internal
+    shutil.copy2(ROOT / "packaging" / "Markwise.exe.config", ROOT / "dist" / "Markwise" / "Markwise.exe.config")
     print(f"app built: {ROOT / 'dist' / 'Markwise' / 'Markwise.exe'}")
     if args.zip:
         print(f"zip built: {pack(ROOT / 'dist' / 'Markwise')}")

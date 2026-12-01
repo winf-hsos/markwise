@@ -44,6 +44,8 @@ This builds the interface, then the app with PyInstaller into `dist\Markwise`, a
 
 Releases are built on GitHub rather than on a work computer: `.github/workflows/release.yml` runs the tests, builds the app with `toolsuild_installer.py --no-setup --zip`, checks it with `--selftest` and attaches `Markwise-<version>.zip`, with `Bitte zuerst lesen.txt` inside, to the release of the tag. Create the release with its notes first (a draft is fine), then push the tag, which must match the version in `src/markwise/__init__.py`.
 
+A ZIP downloaded with a browser carries the mark of the web, and Explorer's **Extract All** passes it on to every file in it. .NET Framework then refuses to load the assemblies the window needs, and Markwise 0.2.0 stopped at start with *Failed to resolve Python.Runtime.Loader.Initialize*. Since 0.2.1, `Markwise.exe.config` next to the exe (from `packaging/`) lets .NET load them, and the workflow marks every built file this way before the self-test, which loads the window's components without opening it. For an older version, `Get-ChildItem <Markwise folder> -Recurse | Unblock-File` in PowerShell removes the mark. Keep the program folder outside OneDrive, for example in your user folder: Documents and Desktop are usually synchronised, and the program has about 500 files.
+
 ### From the repository
 
 Markwise also runs from a copy of this repository with Python 3.12 or newer:

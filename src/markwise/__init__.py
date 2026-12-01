@@ -1,3 +1,3 @@
 """Markwise: paper exams from the question pool to the grade."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

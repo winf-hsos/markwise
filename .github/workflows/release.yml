@@ -56,12 +56,27 @@ jobs:
       - name: Build the app and the ZIP
         run: python tools/build_installer.py --no-setup --zip
 
-      - name: Self-test of the built app
+      # The ZIP is built already. The app is tested as a browser download extracted with "Extract All" leaves it:
+      # every file carries the mark of the web, under which .NET refused to load the window's assemblies (0.2.0).
+      - name: Self-test of the built app, as downloaded
         shell: pwsh
         run: |
-          $folder = Join-Path $env:RUNNER_TEMP "selftest"
-          Start-Process -FilePath "dist\Markwise\Markwise.exe" -ArgumentList "--selftest", "`"$folder`"" -Wait
-          $report = Get-Content (Join-Path $folder "selftest.txt") -Raw
+          Get-ChildItem dist\Markwise -Recurse -File | ForEach-Object {
+            Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          }
+          function Test-App([string] $name) {
+            $folder = Join-Path $env:RUNNER_TEMP $name
+            Start-Process -FilePath "dist\Markwise\Markwise.exe" -ArgumentList "--selftest", "`"$folder`"" -Wait
+            Get-Content (Join-Path $folder "selftest.txt") -Raw
+          }
+          # Without Markwise.exe.config the marked app has to fail; otherwise the mark had no effect here and the
+          # test below would prove nothing.
+          Rename-Item dist\Markwise\Markwise.exe.config Markwise.exe.config.off
+          $without = Test-App "selftest-without-config"
+          Rename-Item dist\Markwise\Markwise.exe.config.off Markwise.exe.config
+          Write-Output "without Markwise.exe.config: $($without.Split("`n")[0])"
+          if ($without.StartsWith("ok")) { Write-Error "the marked app ran without Markwise.exe.config"; exit 1 }
+          $report = Test-App "selftest"
           Write-Output $report
           if (-not $report.StartsWith("ok")) { exit 1 }
 

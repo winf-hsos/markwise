@@ -2,9 +2,11 @@ Markwise {version}
 
 Neu installieren
 
-1. Den ganzen Ordner "Markwise" aus dem ZIP an einen festen Ort entpacken, zum Beispiel
-   nach Dokumente\Markwise. Nicht direkt aus dem ZIP starten, weil Markwise.exe den
-   Ordner _internal daneben braucht.
+1. Den ganzen Ordner "Markwise" aus dem ZIP an einen festen Ort außerhalb von OneDrive
+   entpacken, am besten in den eigenen Benutzerordner (C:\Users\<Benutzername>). Dokumente
+   und Desktop liegen an der Hochschule meist in OneDrive, das dann rund 500
+   Programmdateien synchronisieren würde. Nicht direkt aus dem ZIP starten, weil
+   Markwise.exe den Ordner _internal daneben braucht.
 
 2. Markwise.exe doppelklicken. Weil das Programm nicht signiert ist, kann Windows beim
    ersten Start "Der Computer wurde durch Windows geschützt" melden: auf "Weitere
