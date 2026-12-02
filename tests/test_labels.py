@@ -95,7 +95,7 @@ def test_the_answer_key_names_every_term_and_its_alternatives(module):
     sheet = next(p for p in printed.files if p.name == "Answer sheet.pdf")
     sheet_text = " ".join("".join(page.get_text() for page in pymupdf.open(sheet)).split())
     # what the examiner's boxes mean stands once on the answer sheet, not above every question
-    assert "for the examiners only, from left to right for ✓ right, ½ half right and ✗ wrong" in sheet_text
+    assert "leave the grey boxes empty, they are for the examiners: from left to right for ✓ right, ½ half right and ✗ wrong" in sheet_text
 
 
 def test_each_marker_is_read_marked_and_graded(module, tmp_path):
@@ -161,7 +161,8 @@ def test_the_cover_says_once_what_every_question_of_a_kind_expects(module):
     assert f"In every choice question: {booklet.WORDS['en'][kind]}" in cover
     assert "from left to right for ✓ right, ½ half right and ✗ wrong" in cover
     body = " ".join(rest)
-    assert booklet.WORDS["en"][kind] not in body and "next to each marker" not in body and "Examiners only" not in body
+    assert booklet.WORDS["en"][kind] not in body and "next to each marker" not in body
+    assert body.count("Examiners only") == 1  # beside the signs over the grey boxes, so that nobody writes there
     other = next(qid for qid, t in ((p.stem, booklet.item_of(pool, p.stem, "en").type)
                                     for p in pool.questions_dir.glob("*/*.yaml"))
                  if t in ("single", "multiple") and t != kind)

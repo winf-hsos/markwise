@@ -268,6 +268,32 @@
     saving = setTimeout(() => save({ entries: plainEntries(current.entries) }), 400);
   }
 
+  // Points for many questions at once: every choice question, every question of another kind, or all of them.
+  let pointsOpen = $state(false);
+  let pointsKind = $state("choice");
+  let pointsValue = $state(1);
+  const kindOf = (row) => (row?.type === "single" || row?.type === "multiple" ? "choice" : row?.type);
+  const pointsKinds = $derived(["choice", "free_text", "labels"].filter((k) => asked.some((e) => kindOf(e.row) === k)));
+  const pointsCount = $derived(asked.filter((e) => pointsKind === "all" || kindOf(e.row) === pointsKind).length);
+  function openPoints() {
+    if (guard()) return;
+    if (!pointsKinds.includes(pointsKind)) pointsKind = pointsKinds[0] ?? "all";
+    pointsOpen = true;
+  }
+  function setManyPoints(event) {
+    event.preventDefault();
+    if (guard()) return;
+    const value = Math.round(Number(pointsValue) * 2) / 2; // half points at most, as for a single question
+    if (!(value >= 0)) return;
+    clearTimeout(saving);
+    const list = current.entries.map((e) => (e.section == null
+      && (pointsKind === "all" || kindOf(rows.get(key(e.pool, e.id))) === pointsKind) ? { ...e, points: value } : e));
+    current.entries = list;
+    pointsOpen = false;
+    save({ entries: plainEntries(list) });
+    showToast(t("exams.pointsSet", { n: pointsCount, points: formatPoints(value) }));
+  }
+
   // `input` gets its saved value back when the change is refused, say a title another exam has on that date.
   async function saveSetting(name, value, input) {
     if (!(await save({ [name]: value })) && input) input.value = current[name];
@@ -864,6 +890,22 @@
       {/if}
       <PrintExamDialog bind:open={printOpen} exam={current} onprinted={(exam) => (current = exam)} />
       <ParticipantsDialog bind:open={participantsOpen} exam={current} module={modulePath} onchanged={(exam) => (current = exam)} />
+      <Dialog bind:open={pointsOpen} title={t("exams.pointsManyTitle")} lead={t("exams.pointsManyLead")}>
+        <form id="many-points" class="form-grid single" onsubmit={setManyPoints}>
+          <label class="field"><span>{t("exams.pointsFor")}</span>
+            <select class="select" bind:value={pointsKind}>
+              {#each [...pointsKinds, "all"] as k}<option value={k}>{t(`exams.pointsFor.${k}`)}</option>{/each}
+            </select></label>
+          <label class="field"><span>{t("exams.pointsEach")}</span>
+            <input class="input input-small" type="number" min="0" step="0.5" required bind:value={pointsValue} />
+            <span class="hint">{t("exams.pointsManyCount", { n: pointsCount, total: formatPoints(pointsCount * (Number(pointsValue) || 0)) })}</span></label>
+        </form>
+        {#snippet footer()}
+          <button class="btn ghost" type="button" onclick={() => (pointsOpen = false)}>{t("dialog.cancel")}</button>
+          <button class="btn primary" type="submit" form="many-points" disabled={!pointsCount}>{t("exams.pointsApply")}</button>
+        {/snippet}
+      </Dialog>
+
       <Dialog bind:open={previewOpen} title={previewing ? t("exams.previewTitle", { id: previewing.data.id }) : ""} wide>
         {#if previewing}
           <QuestionPreview question={previewing} variants={rows.get(key(previewing.pool, previewing.data.id))?.variants ?? []}
@@ -958,6 +1000,8 @@
       <div class="exam-totals" data-tour="exam-totals">
         <span><b>{asked.length}</b> {t(asked.length === 1 ? "exams.question" : "exams.questions")}</span>
         <span><b>{points.toLocaleString(undefined, { maximumFractionDigits: 1 })}</b> {t("exams.points")}</span>
+        <button class="btn btn-small ghost" disabled={locked || !asked.length} title={t("exams.pointsManyHint")}
+          onclick={openPoints}><Icon name="edit" />{t("exams.pointsMany")}</button>
         <span><b>{formatTotal(seconds)}</b> {t("exams.time")}</span>
         {#if withoutTime}<span class="warn-text">{t("stats.withoutTime", { n: withoutTime })}</span>{/if}
         {#each examFindings as f}<span class="tag {f.severity === 'error' ? 'red' : f.severity === 'warning' ? 'warn' : ''}">{findingText(f)}</span>{/each}

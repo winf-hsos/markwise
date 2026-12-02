@@ -75,8 +75,8 @@ WORDS = {
         "choice_all": "In allen Auswahlaufgaben gilt: {hint}",
         "labels_cover": "In Beschriftungsaufgaben schreiben Sie zu jeder Markierung den passenden Begriff auf die "
                         "Zeile.",
-        "examiner_boxes": "Die grauen Kästchen neben den Zeilen füllen nur die Prüfenden aus, von links nach rechts "
-                          "für {marks}.",
+        "examiner_boxes": "Die grauen Kästchen lassen Sie bitte frei, sie sind für die Prüfenden: von links nach "
+                          "rechts für {marks}.",
         "mark_r": "✓ richtig", "mark_h": "½ halb richtig", "mark_w": "✗ falsch", "and": "und",
         "also": "auch",
         "sheet_note": "Kreuzen Sie Ihre Antworten auf dem Antwortbogen an. Nur der Antwortbogen wird bewertet.",
@@ -104,7 +104,8 @@ WORDS = {
         "labels": "Write the matching term next to each marker.",
         "choice_all": "In every choice question: {hint}",
         "labels_cover": "In labelling questions, write the matching term on the line next to each marker.",
-        "examiner_boxes": "The grey boxes beside the lines are for the examiners only, from left to right for {marks}.",
+        "examiner_boxes": "Please leave the grey boxes empty, they are for the examiners: from left to right for "
+                          "{marks}.",
         "mark_r": "✓ right", "mark_h": "½ half right", "mark_w": "✗ wrong", "and": "and",
         "also": "also",
         "sheet_note": "Tick your answers on the answer sheet. Only the answer sheet is marked.",
@@ -351,12 +352,19 @@ def _examiner_legend(words: dict) -> str:
 
 
 def _cover_hints(words: dict) -> list[str]:
-    """What the cover says once for whole kinds of question."""
+    """What the cover says once for whole kinds of question, as Typst content; the legend of the examiner's boxes
+    stands in bold on a line of its own, so that nobody writes into them."""
     on = words.get("on_cover", set())
     hints = [words["choice_all"].format(hint=words[kind]) for kind in ("single", "multiple") if kind in on]
+    out = [f"text(size: 9.5pt, {_s(hint)})" for hint in hints]
     if "labels" in on:
-        hints.append(f"{words['labels_cover']} {_examiner_legend(words)}")
-    return hints
+        out.append(f"text(size: 9.5pt, {_s(words['labels_cover'])})")
+        out.append(_legend_text(words))
+    return out
+
+
+def _legend_text(words: dict) -> str:
+    return f"text(size: 9.5pt, weight: \"bold\", {_s(_examiner_legend(words))})"
 
 
 def figure_height(item: Item) -> float:
@@ -421,12 +429,14 @@ def label_marks(half_points: bool) -> list[str]:
 
 def _label_rows(item: Item, words: dict) -> str:
     """A labelling question's answer: per marker its letter, a line to write the term on, and the examiner's boxes
-    right, (half,) wrong, in a grey column under their signs; the cover says once that they are for the examiners."""
+    right, (half,) wrong, in a grey column under their signs with "Examiners only" beside them; the cover says once
+    in bold that they stay empty."""
     marks = [(k, sign) for k, sign in LABEL_MARKS if k in label_marks(item.half_points)]
     # fixed columns as wide as a box, so that each sign stands exactly over its box in the rows below
     columns = f"({', '.join([f'{BOX}mm'] * len(marks))})"
     signs = ", ".join(f"align(center, text(size: 7pt, fill: luma(30%), {_s(sign)}))" for _, sign in marks)
-    rows = [f"[], [], block(inset: (x: 2mm), grid(columns: {columns}, column-gutter: 2.2mm, {signs}))"]
+    rows = [f"[], align(right, text(size: 7pt, fill: luma(30%), {_s(words['examiners_only'])})), "
+            f"block(inset: (x: 2mm), grid(columns: {columns}, column-gutter: 2.2mm, {signs}))"]
     for label in item.labels:
         lid = label["id"]
         boxes = ", ".join(f"mwbox(\"l{item.number}-{lid}-{k}\", kind: \"label\", q: {item.number}, "
@@ -460,7 +470,7 @@ def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free
                     if boxes else "[]")
             text = f"[{markdown(option['text'])}]"
             texts.append(text)
-            cells.append(f"({mark}, text(weight: \"bold\", \"{option['id']}\"), {text})")
+            cells.append(f"({mark}, text(fill: luma(45%), \"{option['id']}\"), {text})")
         out.append(f"#mwoptions(({', '.join(texts)},), ({', '.join(cells)},))\n")
     elif beside:
         # the figure and its rows decide in Typst whether they stand side by side, from the figure's shape
@@ -539,7 +549,7 @@ def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note
         f"#grid(columns: 2, column-gutter: 6mm, row-gutter: 2.5mm, {rows})\n\n"
         f"#v(4mm)#block(width: 100%, inset: 4mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), [#text(weight: \"bold\", "
         f"{_s(words['how'])})#parbreak(){_how_to_tick(words)}#parbreak()"
-        + "".join(f"#text(size: 9.5pt, {_s(hint)})#parbreak()" for hint in _cover_hints(words))
+        + "".join(f"#{hint}#parbreak()" for hint in _cover_hints(words))
         + f"#text(size: 9.5pt, {_s(note)})])\n"
     )
 
@@ -818,7 +828,7 @@ def _answer_sheet(items: list[Item], words: dict, cover_space: str) -> str:
         f"#parbreak(){_label_rows(i, words) if i.type == 'labels' else _lines(i.lines) + _point_strip(i, words)}])\n"
         for i in free)
     # The answer sheet is what is filled in, so it says again how, with the same examples as the cover.
-    legend = f"#parbreak()#text(size: 9.5pt, {_s(_examiner_legend(words))})" if free and any(
+    legend = f"#parbreak()#{_legend_text(words)}" if free and any(
         i.type == "labels" for i in free) else ""
     rule = (f"#block(width: 100%, inset: 3mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), "
             f"[{_how_to_tick(words)}{legend}])\n#v(4mm)\n")
