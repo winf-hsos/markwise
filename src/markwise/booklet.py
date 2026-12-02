@@ -429,14 +429,17 @@ def label_marks(half_points: bool) -> list[str]:
 
 def _label_rows(item: Item, words: dict) -> str:
     """A labelling question's answer: per marker its letter, a line to write the term on, and the examiner's boxes
-    right, (half,) wrong, in a grey column under their signs with "Examiners only" beside them; the cover says once
+    right, (half,) wrong, in a grey column under their signs and "Examiners only"; the cover says once
     in bold that they stay empty."""
     marks = [(k, sign) for k, sign in LABEL_MARKS if k in label_marks(item.half_points)]
     # fixed columns as wide as a box, so that each sign stands exactly over its box in the rows below
     columns = f"({', '.join([f'{BOX}mm'] * len(marks))})"
     signs = ", ".join(f"align(center, text(size: 7pt, fill: luma(30%), {_s(sign)}))" for _, sign in marks)
-    rows = [f"[], align(right, text(size: 7pt, fill: luma(30%), {_s(words['examiners_only'])})), "
-            f"block(inset: (x: 2mm), grid(columns: {columns}, column-gutter: 2.2mm, {signs}))"]
+    # "Examiners only" centred over the signs; placed, so that it never widens the column of boxes
+    only = (f"align(center, box(height: 2.6mm, place(center + bottom, box(width: 30mm, align(center, "
+            f"text(size: 7pt, fill: luma(30%), {_s(words['examiners_only'])}))))))")
+    rows = [f"[], [], stack(spacing: 1.2mm, {only}, "
+            f"block(inset: (x: 2mm), grid(columns: {columns}, column-gutter: 2.2mm, {signs})))"]
     for label in item.labels:
         lid = label["id"]
         boxes = ", ".join(f"mwbox(\"l{item.number}-{lid}-{k}\", kind: \"label\", q: {item.number}, "
