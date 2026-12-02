@@ -16,12 +16,13 @@ from markwise.exam import Exam
 from markwise.importer import import_pool
 from markwise.module import Module
 
-from test_core import write_legacy
+from test_core import release_legacy, write_legacy
 
 
 @pytest.fixture
 def exam(tmp_path):
     import_pool(write_legacy(tmp_path / "legacy"), tmp_path / "pool")
+    release_legacy(tmp_path / "pool", "co-002")
     module = Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
     exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
     exam.add(module, tmp_path / "pool", "co-002")

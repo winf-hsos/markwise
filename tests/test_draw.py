@@ -16,8 +16,8 @@ from markwise.pool import Pool, PoolSettings
 
 def question(qid: str, concept: str, level: str = "understand", seconds: int = 60, **extra) -> dict:
     data = {
-        "id": qid, "concept": concept, "type": "single", "level": level, "time_seconds": seconds, "status": "draft",
-        "public": False, "exam": True,
+        "id": qid, "concept": concept, "type": "single", "level": level, "time_seconds": seconds, "status": "released",
+        "exam": True, "quiz": False,
         "stem": {"de": f"Frage {qid}?", "en": f"Question {qid}?"},
         "options": [{"id": letter, "text": {"de": f"Antwort {letter}", "en": f"Answer {letter}"},
                      "correct": letter == "a"} for letter in "abcd"],
@@ -41,7 +41,7 @@ def module(tmp_path):
     questions = [question(f"al-{n:03d}", "alpha", "remember" if n <= 4 else "apply") for n in range(1, 9)]
     questions += [question(f"be-{n:03d}", "beta", seconds=120) for n in range(1, 6)]
     questions.append(question("al-001-v1", "alpha", "remember", variant_of="al-001"))
-    questions.append(question("al-020", "alpha", exam=False, public=True))  # practice only
+    questions.append(question("al-020", "alpha", exam=False, quiz=True))  # quizzes only
     questions.append(question("al-021", "alpha", status="retired"))
     make_pool(tmp_path / "pool", questions)
     return Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
@@ -67,6 +67,20 @@ def test_drawing_fills_each_row_and_never_takes_two_of_a_family(module):
     assert not {"al-020", "al-021"} & set(ids)
     assert blueprint_counts(exam, module) == [{"wanted": 5, "has": 4, "available": 5},
                                               {"wanted": 2, "has": 2, "available": 5}]
+
+
+def test_drawing_takes_released_and_piloted_questions_only(tmp_path):
+    questions = [question("be-001", "beta"), question("be-002", "beta", status="piloted"),
+                 question("be-003", "beta", status="draft"), question("be-004", "beta", status="draft")]
+    make_pool(tmp_path / "pool", questions)
+    module = Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
+    exam = Exam.create(module, "Klausur", "2027-01-21", author="")
+    exam.blueprint = [BlueprintRow(module.pools[0], "beta", 4)]
+    report = draw(exam, module, random.Random(1))
+    assert sorted(q.id for q in exam.questions) == ["be-001", "be-002"]
+    assert [(s.wanted, s.found) for s in report.shortfalls] == [(4, 2)]
+    assert blueprint_counts(exam, module) == [{"wanted": 4, "has": 2, "available": 2}]
+    assert redraw(exam, module, 0, random.Random(2)) is None  # no draft stands in for a drawn question either
 
 
 def test_drawn_questions_go_into_the_section_about_their_concept(module):
@@ -141,11 +155,13 @@ def test_the_command_line_draws_freezes_and_imports_participants(module, tmp_pat
     assert shown["blueprint"] == [{"pool": module.pools[0], "concept": "beta", "count": 3, "wanted": 3, "has": 3,
                                    "available": 5}]
     assert run("exam", "redraw", str(exam.root), shown["questions"][0]["id"])["new"].startswith("be")
-    assert cli.main(["exam", "freeze", str(exam.root), "--by", "Erika Beispiel"]) != 0  # not released yet
-    capsys.readouterr()
     pool = module.open_pools()[0]
-    for q in Exam.open(exam.root).questions:
-        lifecycle.release(pool, q.id, "Erika Beispiel")
+    taken_back = pool.find(Exam.open(exam.root).questions[0].id)
+    taken_back.data["status"] = "draft"  # a draft again after drawing, as after a withdrawn release
+    taken_back.save()
+    assert cli.main(["exam", "freeze", str(exam.root), "--by", "Erika Beispiel"]) != 0  # not released any more
+    capsys.readouterr()
+    lifecycle.release(pool, taken_back.id, "Erika Beispiel")
     assert run("exam", "freeze", str(exam.root), "--by", "Erika Beispiel")["questions"] == 3
     assert cli.main(["exam", "draw", str(exam.root)]) != 0  # frozen
     capsys.readouterr()

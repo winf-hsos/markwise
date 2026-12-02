@@ -132,7 +132,7 @@
         any(filter.level, (v) => q.level === v) &&
         any(filter.status, (v) => q.status === v) &&
         any(filter.type, (v) => q.type === v) &&
-        any(filter.use, (v) => (v === "practice" ? q.public : q.exam)) &&
+        any(filter.use, (v) => (v === "quiz" ? q.quiz : q.exam)) &&
         any(filter.findings, (v) => (v === "errors" ? q.errors > 0 : v === "warnings" ? q.warnings > 0 : !q.errors && !q.warnings)) &&
         any(filter.time, (v) => timeBucket(q.time_seconds) === v) &&
         words.every((w) => q.search.includes(w)),
@@ -346,8 +346,8 @@
     document.getElementById(`q-${next.pool}-${next.id}`)?.scrollIntoView({ block: "nearest" });
   }
 
-  // The practice questions of the pool shown, for the choice "exam variant of".
-  const practice = $derived(detail ? questions.filter((q) => q.pool === detail.pool && q.public && !q.variant_of) : []);
+  // The quiz questions of the pool shown, for the choice "exam variant of".
+  const quizzes = $derived(detail ? questions.filter((q) => q.pool === detail.pool && q.quiz && !q.variant_of) : []);
 
   // A new question shows at once, with its text open for typing; filters that would hide it are cleared.
   async function created(question) {
@@ -421,7 +421,7 @@
         <MultiSelect bind:selected={filter.type} label={t("stats.type")} allLabel={t("q.all.types")}
           options={["single", "multiple", "free_text", "labels"].map((v) => ({ value: v, label: t(`type.${v}`) }))} />
         <MultiSelect bind:selected={filter.use} label={t("q.meta.use")} allLabel={t("q.all.use")}
-          options={[{ value: "practice", label: t("use.practice") }, { value: "exam", label: t("use.exam") }]} />
+          options={[{ value: "exam", label: t("use.exam") }, { value: "quiz", label: t("use.quiz") }]} />
         <MultiSelect bind:selected={filter.findings} label={t("filter.findings")} allLabel={t("q.all.findings")}
           options={[{ value: "errors", label: t("q.findings.errors") }, { value: "warnings", label: t("q.findings.warnings") }, { value: "none", label: t("q.findings.none") }]} />
         <MultiSelect bind:selected={filter.time} label={t("filter.time")} allLabel={t("q.all.times")}
@@ -480,7 +480,7 @@
               {:else if q.warnings}<span class="tag warn"><i class="dot"></i>{t("sev.warning")}</span>{/if}
               {#if q.status === "released"}<span class="status-mark" title={t("status.released")}><Icon name="check" /></span>{/if}
               {#if q.status === "retired"}<span class="tag">{t("status.retired")}</span>{/if}
-              {#if q.exam}<span class="tag">{q.public ? t("use.both") : t("use.exam")}</span>{/if}
+              {#if q.quiz}<span class="tag">{q.exam ? t("use.both") : t("use.quiz")}</span>{/if}
             </span>
             <span class="q-stem">{q.unreadable ? t("q.unreadable") : q.stem}</span>
           </button>
@@ -499,7 +499,7 @@
             <button class="icon-btn small-icon flip" title={t("sheet.next")} aria-label={t("sheet.next")} disabled={position >= order.length - 1} onclick={() => step(1)}><Icon name="back" /></button>
             {#if saving}<span class="hint">{t("sheet.saving")}</span>{/if}
           </div>
-          <QuestionSheet bind:question={detail} bind:saving variants={selectedRow.variants} {practice}
+          <QuestionSheet bind:question={detail} bind:saving variants={selectedRow.variants} {quizzes}
             fresh={fresh === rowKey(detail)} onchanged={load} onvariant={variantCreated} ondeleted={deleted} />
         {:else}
           <div class="empty quiet"><p>{t("q.select")}</p></div>

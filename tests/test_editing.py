@@ -117,7 +117,8 @@ def test_check_fields_sees_unsaved_changes(pool):
     ("level", "apply", lambda q: q.level == "apply"),
     ("stem.en", "Sky colour?", lambda q: q.data["stem"]["en"] == "Sky colour?"),
     ("options.b.correct", "true", lambda q: q.correct_ids == ["a", "b"]),
-    ("public", "false", lambda q: q.public is False),
+    ("quiz", "false", lambda q: q.quiz is False),
+    ("exam", "true", lambda q: q.exam is True),
 ])
 def test_set_field_by_dotted_path(pool, path, value, check):
     editing.set_field(pool, "co-001", path, value)
@@ -171,23 +172,61 @@ def test_api_save_reports_a_conflict(pool):
     assert api.save_question(str(pool.root), "co-001", fields, detail["mtime_ns"])["code"] == "conflict"
 
 
-# --- practice and exam at once ---------------------------------------------------------
+# --- exam and quiz at once -------------------------------------------------------------
 
 
-def test_exam_defaults_to_not_public(pool):
-    assert pool.find("co-001").exam is False and pool.find("co-002").exam is True
+def test_exam_and_quiz_come_from_the_legacy_public_flag(pool):
+    assert pool.find("co-001").exam is False and pool.find("co-001").quiz is True
+    assert pool.find("co-002").exam is True and pool.find("co-002").quiz is False
 
 
-def test_exam_is_written_only_where_it_differs_from_its_default(pool):
+def test_a_question_without_exam_and_quiz_is_for_exams_only(pool):
+    q = pool.find("co-002")
+    del q.data["exam"]
+    del q.data["quiz"]
+    q.save()
+    q = pool.find("co-002")
+    assert q.exam is True and q.quiz is False
+
+
+def _as_old_file(pool: Pool, qid: str, old: str) -> None:
+    """Write the question back as a file from before 2026-12-02, with `public` in place of `exam` and `quiz`."""
+    path = pool.find(qid).path
+    text = path.read_text(encoding="utf-8")
+    current = "exam: false\nquiz: true\n" if "quiz: true" in text else "exam: true\nquiz: false\n"
+    assert current in text
+    path.write_text(text.replace(current, old), encoding="utf-8")
+
+
+def test_old_files_with_public_read_as_quiz_and_exam(pool):
+    _as_old_file(pool, "co-001", "public: true\n")
+    _as_old_file(pool, "co-002", "public: false\n")
+    q = pool.find("co-001")
+    assert q.quiz is True and q.exam is False and "public" not in q.data
+    keys = list(q.data.keys())
+    assert keys[keys.index("status") + 1:keys.index("status") + 3] == ["exam", "quiz"]  # where public stood
+    v = pool.find("co-002")
+    assert v.quiz is False and v.exam is True and "public" not in v.data
+
+
+def test_old_files_keep_an_exam_field_they_already_have(pool):
+    _as_old_file(pool, "co-001", "public: true\nexam: true\n")
+    q = pool.find("co-001")
+    assert q.quiz is True and q.exam is True
+    keys = list(q.data.keys())
+    assert keys.index("quiz") == keys.index("status") + 1 and keys.index("exam") == keys.index("quiz") + 1
+
+
+def test_saving_an_old_file_writes_quiz_and_no_public(pool):
+    _as_old_file(pool, "co-001", "public: true\n")
     path = pool.find("co-001").path
     fields = fields_of(pool, "co-001")
-    fields["exam"] = True  # practice and exam
-    editing.save(pool, "co-001", fields)
+    fields["level"] = "apply"
+    _, changed = editing.save(pool, "co-001", fields)
+    text = path.read_text(encoding="utf-8")
+    assert changed and "public" not in text and "exam: false\nquiz: true\n" in text
     q = pool.find("co-001")
-    assert q.public and q.exam and list(q.data.keys()).index("exam") == list(q.data.keys()).index("public") + 1
-    fields["exam"] = False  # back to practice only: the field goes again
-    editing.save(pool, "co-001", fields)
-    assert "exam" not in pool.find("co-001").data and "exam:" not in path.read_text(encoding="utf-8")
+    assert q.quiz is True and q.exam is False and q.level == "apply"
 
 
 def test_checks_for_the_use_of_a_question(pool):
@@ -198,7 +237,7 @@ def test_checks_for_the_use_of_a_question(pool):
     codes = {f.code for f in check_pool(pool) if f.question == "co-001"}
     assert "no_variant" not in codes  # a question for both needs no exam variant
     q = pool.find("co-001")
-    q.data["public"] = False
+    q.data["quiz"] = False
     q.data["exam"] = False
     q.save()
     assert "no_use" in {f.code for f in check_pool(pool) if f.question == "co-001"}
@@ -207,7 +246,7 @@ def test_checks_for_the_use_of_a_question(pool):
 def test_rows_carry_exam_and_modified(pool):
     from markwise.catalog import rows
     row = next(r for r in rows(pool) if r["id"] == "co-002")
-    assert row["exam"] is True and row["public"] is False and row["modified"] > 0
+    assert row["exam"] is True and row["quiz"] is False and row["modified"] > 0
 
 
 def test_code_language_is_optional(pool):
@@ -305,7 +344,7 @@ def test_concept_overview_summarises_the_questions(pool, tmp_path):
     assert colours["name"] == "Colours of Things" and colours["questions"] == 2
     assert colours["levels"]["understand"] == 2 and colours["types"] == {"single": 1, "multiple": 1, "free_text": 0,
                                                                           "labels": 0}
-    assert (colours["practice"], colours["exam"], colours["without_variant"]) == (1, 1, 0)
+    assert (colours["quiz"], colours["exam"], colours["without_variant"]) == (1, 1, 0)
     assert overview["shapes"]["questions"] == 0
 
 

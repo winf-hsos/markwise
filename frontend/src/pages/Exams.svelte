@@ -790,8 +790,8 @@
     }
   }
 
-  // The practice questions of the pool being edited, for the choice "exam variant of".
-  const practice = $derived(editing ? questions.filter((q) => q.pool === editing.pool && q.public && !q.variant_of) : []);
+  // The quiz questions of the pool being edited, for the choice "exam variant of".
+  const quizzes = $derived(editing ? questions.filter((q) => q.pool === editing.pool && q.quiz && !q.variant_of) : []);
 
   // Whenever the questions were read again, here or on another page, the exam checks itself anew: a time
   // added or an error fixed changes what it says.
@@ -823,7 +823,7 @@
         (!filling?.concept || (q.pool === filling.pool && q.concept === filling.concept)) &&
         anyOf(filter.level, (v) => q.level === v) &&
         anyOf(filter.type, (v) => q.type === v) &&
-        anyOf(filter.use, (v) => (v === "practice" ? q.public : q.exam)) &&
+        anyOf(filter.use, (v) => (v === "quiz" ? q.quiz : q.exam)) &&
         words.every((w) => q.search.includes(w)),
     ),
   );
@@ -851,7 +851,7 @@
           {#if editSaving}<span class="hint">{t("sheet.saving")}</span>{/if}
         </header>
         <div class="exam-edit-body">
-          <QuestionSheet bind:question={editing} bind:saving={editSaving} {practice} language={current.language}
+          <QuestionSheet bind:question={editing} bind:saving={editSaving} {quizzes} language={current.language}
             variants={rows.get(key(editing.pool, editing.id))?.variants ?? []}
             onchanged={() => refreshQuestions(modulePath)} onvariant={() => refreshQuestions(modulePath)}
             ondeleted={() => { editing = null; refreshQuestions(modulePath); }} />
@@ -1038,7 +1038,7 @@
               <MultiSelect bind:selected={filter.type} label={t("stats.type")} allLabel={t("q.all.types")}
                 options={["single", "multiple", "free_text", "labels"].map((v) => ({ value: v, label: t(`type.${v}`) }))} />
               <MultiSelect bind:selected={filter.use} label={t("q.meta.use")} allLabel={t("q.all.use")}
-                options={[{ value: "practice", label: t("use.practice") }, { value: "exam", label: t("use.exam") }]} />
+                options={[{ value: "exam", label: t("use.exam") }, { value: "quiz", label: t("use.quiz") }]} />
             </div>
             <div class="picker-count">
               <span class="hint">{t("q.count", { shown: pickable.length, total: questions.length })}{#if hiddenAdded}{", "}{t(hiddenAdded === 1 ? "exams.hiddenAddedOne" : "exams.hiddenAdded", { n: hiddenAdded })}{/if}</span>

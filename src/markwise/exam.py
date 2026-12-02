@@ -342,12 +342,14 @@ class Exam:
                 continue
             if question.status == "retired":
                 add(ERROR, entry.id, "exam_retired", f"{entry.id} is retired", id=entry.id)
+            elif not question.usable:
+                add(ERROR, entry.id, "exam_not_released", f"{entry.id} is not released", id=entry.id)
             if not question.exam:
-                add(WARNING, entry.id, "exam_practice_only", f"{entry.id} is meant for practice only", id=entry.id)
+                add(WARNING, entry.id, "exam_not_for_exams", f"{entry.id} is not meant for exams", id=entry.id)
             if any(f.severity == ERROR for f in check_question(question, pool)):
                 add(ERROR, entry.id, "exam_question_errors", f"{entry.id} has errors", id=entry.id)
             elif question.type in ("single", "multiple") and len(question.options) < pool.settings.min_options:
-                # Allowed for practice, never in an exam (§ 5 (3) a AT).
+                # Allowed in a quiz, never in an exam (§ 5 (3) a AT).
                 add(ERROR, entry.id, "exam_few_options", f"{entry.id} has {len(question.options)} options, an exam "
                     f"needs {pool.settings.min_options}", id=entry.id, count=len(question.options),
                     min=pool.settings.min_options)

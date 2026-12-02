@@ -12,7 +12,7 @@
   const withoutTime = $derived(active.filter((r) => r.time_seconds == null).length);
   const variants = $derived(rows.filter((r) => r.variant_of).length);
   const withoutVariant = $derived(
-    active.filter((r) => r.public && !r.exam && r.type !== "free_text" && r.type !== "labels" && !r.variant_of && !r.variants.length).length,
+    active.filter((r) => r.quiz && !r.exam && r.type !== "free_text" && r.type !== "labels" && !r.variant_of && !r.variants.length).length,
   );
 
   const count = (test) => rows.filter(test).length;
@@ -21,9 +21,9 @@
     { title: t("stats.level"), key: "level", items: ["remember", "understand", "apply"].map((v) => ({ value: v, label: t(`level.${v}`), n: count((r) => r.level === v) })) },
     { title: t("stats.status"), key: "status", items: ["draft", "released", "piloted", "retired"].map((v) => ({ value: v, label: t(`status.${v}`), n: count((r) => r.status === v) })) },
     { title: t("stats.use"), key: "use", items: [
-      { value: "practice", label: t("use.practice"), n: count((r) => r.public) },
       { value: "exam", label: t("use.exam"), n: count((r) => r.exam) },
-      { value: null, label: t("stats.both"), n: count((r) => r.public && r.exam) },
+      { value: "quiz", label: t("use.quiz"), n: count((r) => r.quiz) },
+      { value: null, label: t("stats.both"), n: count((r) => r.quiz && r.exam) },
     ] },
     { title: t("stats.findings"), key: "findings", items: [
       { value: "errors", label: t("stats.withErrors"), n: count((r) => r.errors > 0), tone: "red" },

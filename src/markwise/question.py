@@ -14,6 +14,8 @@ from . import yamlio
 TYPES = ("single", "multiple", "free_text", "labels")
 LEVELS = ("remember", "understand", "apply")
 STATUSES = ("draft", "released", "piloted", "retired")
+# Only these may appear anywhere, in an exam or a quiz: piloted questions have been released before.
+USABLE = ("released", "piloted")
 
 # How long answering a question takes, in seconds, when nobody chose otherwise.
 DEFAULT_SECONDS = {"single": 60, "multiple": 60, "free_text": 300, "labels": 120}
@@ -27,7 +29,7 @@ INHERITED = ("type", "level", "time_seconds", "coverage", "misconception", "half
 
 # Order of the known top-level fields when Markwise writes a new file.
 FIELD_ORDER = (
-    "id", "concept", "type", "level", "time_seconds", "status", "public", "exam", "variant_of", "released_by",
+    "id", "concept", "type", "level", "time_seconds", "status", "exam", "quiz", "variant_of", "released_by",
     "created_by", "created_at", "changed_by", "changed_at",
     "coverage", "misconception", "session",
     "stem", "image", "images", "image_columns", "code", "code_language",
@@ -45,6 +47,7 @@ def _rename_old(data) -> None:
     """Give fields and statuses from older files their current names, in place and at the same position."""
     if not hasattr(data, "items"):
         return
+    _public_to_quiz(data)
     if data.get("status") in OLD_STATUSES:
         data["status"] = OLD_STATUSES[data["status"]]
     for old, new in OLD_NAMES.items():
@@ -56,6 +59,23 @@ def _rename_old(data) -> None:
                 data.insert(position, new, value)
             else:
                 data[new] = value
+
+
+def _public_to_quiz(data) -> None:
+    """Until 2026-12-02 a question was meant for practice (`public`) and, without `exam`, for exams exactly when it
+    was not public. Practice questions were the ones shown in quizzes: `public` becomes `quiz`, and `exam` is
+    written out, since a question without it is now meant for exams."""
+    if "public" not in data or "quiz" in data:
+        return
+    keys = list(data.keys())
+    position, public = keys.index("public"), data["public"] is True
+    del data["public"]
+    exam = {} if "exam" in data else {"exam": not public}
+    if hasattr(data, "insert"):
+        for offset, (key, value) in enumerate([*exam.items(), ("quiz", public)]):
+            data.insert(position + offset, key, value)
+    else:
+        data.update(exam, quiz=public)
 
 
 class ConflictError(Exception):
@@ -109,15 +129,19 @@ class Question:
         return str(self.data.get("status", ""))
 
     @property
-    def public(self) -> bool:
-        """Shown to students for practice."""
-        return self.data.get("public") is True
+    def exam(self) -> bool:
+        """May be used in an exam; without the field it may."""
+        return self.data.get("exam") is not False
 
     @property
-    def exam(self) -> bool:
-        """May be drawn for an exam. Without the field: exactly the questions that are not public."""
-        value = self.data.get("exam")
-        return value if isinstance(value, bool) else not self.public
+    def quiz(self) -> bool:
+        """May be used in a quiz, on the practice platform and in the live quiz; without the field it may not."""
+        return self.data.get("quiz") is True
+
+    @property
+    def usable(self) -> bool:
+        """Released (or piloted since), the condition for appearing anywhere at all."""
+        return self.status in USABLE
 
     @property
     def variant_of(self) -> str | None:
@@ -166,8 +190,8 @@ class Question:
             "type": self.type,
             "level": self.level,
             "status": self.status,
-            "public": self.public,
             "exam": self.exam,
+            "quiz": self.quiz,
             "variant_of": self.variant_of,
             "path": str(self.path) if self.path else None,
         }
@@ -231,15 +255,14 @@ def template(qid: str, concept: str, qtype: str, languages: list[str], n_options
     texts = lambda: CommentedMap((lang, "") for lang in languages)  # noqa: E731
     fields: dict = {
         "id": qid, "concept": concept, "type": qtype, "level": "understand",
-        "time_seconds": DEFAULT_SECONDS[qtype], "status": "draft", "public": True, "stem": texts(),
+        "time_seconds": DEFAULT_SECONDS[qtype], "status": "draft", "exam": True, "quiz": False, "stem": texts(),
     }
     if author:
         fields.update(created_by=author, created_at=today())
     if qtype == "free_text":
         fields.update(half_points=False, lines=8, expected=texts(), marking_notes=texts())
     elif qtype == "labels":
-        # Not for practice by default: the practice platform and the live quiz show choice questions only.
-        fields.update(public=False, half_points=False, marking_notes=texts())
+        fields.update(half_points=False, marking_notes=texts())
         labels = []
         for marker in ("a", "b", "c"):
             label = CommentedMap(id=marker, answer=texts(), accept=texts())

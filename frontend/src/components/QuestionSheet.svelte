@@ -11,10 +11,10 @@
   // variant, delete) run from here. `question` is the question as get_question gives it and follows every save;
   // `saving` counts the saves under way. The page hears of the rest: `onchanged` once the changes pause, so that
   // it reads the pools again; `onvariant(question)` with a variant just created, which the sheet then shows;
-  // `ondeleted(pool, ids)` with the questions a deletion removed. `variants` names the variants of a practice
-  // question, `practice` the practice questions of its pool, `language` the language to show first, and `fresh`
+  // `ondeleted(pool, ids)` with the questions a deletion removed. `variants` names the variants of a quiz
+  // question, `quizzes` the quiz questions of its pool, `language` the language to show first, and `fresh`
   // opens the text of a question just created for typing.
-  let { question = $bindable(), saving = $bindable(0), variants = [], practice = [], language = null, fresh = false,
+  let { question = $bindable(), saving = $bindable(0), variants = [], quizzes = [], language = null, fresh = false,
     onchanged, onvariant, ondeleted } = $props();
 
   let queue = Promise.resolve();
@@ -123,5 +123,5 @@
   }
 </script>
 
-<QuestionPreview {question} {variants} {practice} {language} {fresh} me={sheet.me} editable onchange={saveFields}
+<QuestionPreview {question} {variants} {quizzes} {language} {fresh} me={sheet.me} editable onchange={saveFields}
   bind:details={() => sheet.details, setDetails} onopen={openFile} onaction={act} onmove={move} />

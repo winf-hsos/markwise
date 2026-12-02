@@ -40,7 +40,7 @@ def family_of(question: Question) -> str:
 
 
 def _drawable(question: Question, pool: Pool, language: str) -> bool:
-    if not question.exam or question.status == "retired":
+    if not question.exam or not question.usable:
         return False
     if question.type not in ("single", "multiple", "free_text", "labels"):
         return False

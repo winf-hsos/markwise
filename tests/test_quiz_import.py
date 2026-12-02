@@ -132,7 +132,7 @@ def test_import_joins_the_languages_and_never_imports_twice(tmp_path):
     assert pool.settings.concepts["colours"]["name"] == "colours"
 
     sky = pool.find("co-001")
-    assert sky.type == "single" and sky.level == "remember" and sky.status == "draft" and sky.public
+    assert sky.type == "single" and sky.level == "remember" and sky.status == "draft" and sky.quiz and not sky.exam
     assert sky.get("takeaway")["en"].startswith("The sky is blue")
     several = pool.find("co-002")
     assert several.type == "multiple" and several.get("time_seconds") == 90 and several.level == "understand"
@@ -142,13 +142,13 @@ def test_import_joins_the_languages_and_never_imports_twice(tmp_path):
 
     findings = check_pool(pool)
     assert [f for f in findings if f.severity == ERROR] == []
-    assert any(f.code == "option_count_practice" and f.question == "inv-001" for f in findings)
+    assert any(f.code == "option_count_quiz" and f.question == "inv-001" for f in findings)
 
     again = import_quiz(pool, quiz)
     assert again.created == [] and again.existing == ["co-001", "co-002", "question 3"]
 
 
-def test_three_options_are_enough_for_practice_but_not_for_an_exam(tmp_path):
+def test_three_options_are_enough_for_a_quiz_but_not_for_an_exam(tmp_path):
     pool = Pool.create(tmp_path / "pool", PoolSettings(name="Invented Science", id_prefix="inv"))
     import_quiz(pool, write_quiz(tmp_path / "colours-quiz"))
     program = pool.find("inv-001")

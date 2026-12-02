@@ -26,7 +26,7 @@ from .question import ordered
 STATE_FILE = ".import.toml"
 
 KEYS = {
-    "id": "id", "konzept": "concept", "niveau": "level", "status": "status", "oeffentlich": "public",
+    "id": "id", "konzept": "concept", "niveau": "level", "status": "status", "oeffentlich": "quiz",
     "variante_von": "variant_of", "deckung": "coverage", "fehlvorstellung": "misconception",
     "sitzung": "session", "frage": "stem", "bild": "image", "code": "code",
 }
@@ -74,6 +74,8 @@ def convert(old: CommentedMap) -> CommentedMap:
         elif key == "status":
             value = STATUSES.get(value, value)
         fields[new_key] = value
+    # In the earlier format a public question was one for the practice quiz, and for exams exactly when it was not.
+    fields.setdefault("exam", fields.get("quiz") is not True)
 
     correct = old.get("richtig")
     fields["type"] = "multiple" if isinstance(correct, list) else "single"

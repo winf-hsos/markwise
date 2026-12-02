@@ -27,7 +27,6 @@ from .pool import POOL_FILE, Pool
 from .question import Question, default_author
 
 FOLDERS = {"de": "Fragen", "en": "Questions"}
-RELEASED = ("released", "piloted")
 
 
 class FreezeError(Exception):
@@ -52,7 +51,7 @@ def unreleased(exam: Exam, module: Module) -> list[str]:
             question = exam.open_pool(module, entry.pool).find(entry.id)
         except (FileNotFoundError, KeyError):
             continue  # the check reports it
-        if question.status not in RELEASED:
+        if not question.usable and question.status != "retired":  # a retired one the check names as such
             out.append(entry.id)
     return out
 
@@ -75,14 +74,15 @@ def freeze(exam: Exam, module: Module, by: str | None = None) -> FreezeReport:
     exam.ensure_open()
     if not exam.questions:
         raise FreezeError("freeze_empty", "the exam has no questions")
-    errors = [f for f in exam.check(module) if f.severity == ERROR]
-    if errors:
-        raise FreezeError("freeze_errors", "the exam has errors: " + "; ".join(f.message for f in errors),
-                          count=len(errors))
+    # first the questions still to be released, by name; the check counts them among its errors as well
     missing = unreleased(exam, module)
     if missing:
         raise FreezeError("freeze_unreleased", f"not released yet: {', '.join(missing)}", ids=", ".join(missing),
                           count=len(missing))
+    errors = [f for f in exam.check(module) if f.severity == ERROR]
+    if errors:
+        raise FreezeError("freeze_errors", "the exam has errors: " + "; ".join(f.message for f in errors),
+                          count=len(errors))
     folder = FOLDERS.get(exam.language, FOLDERS["de"])
     target = exam.root / folder
     if target.exists():

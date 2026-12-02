@@ -243,7 +243,7 @@
                   {/each}
                 </div>
                 <ul class="concept-facts">
-                  <li><span>{t("use.practice")}</span><b>{current.practice}</b></li>
+                  <li><span>{t("use.quiz")}</span><b>{current.quiz}</b></li>
                   <li><span>{t("use.exam")}</span><b>{current.exam}</b></li>
                   <li><span>{t("concepts.withoutVariant")}</span><b class:warn-text={current.without_variant}>{current.without_variant}</b></li>
                   <li><span>{t("q.findings.errors")}</span><b class:red-text={current.with_errors}>{current.with_errors}</b></li>

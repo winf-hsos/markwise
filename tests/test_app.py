@@ -178,7 +178,7 @@ def test_list_questions_gives_rows_with_findings(module_with_questions):
     rows = {r["id"]: r for r in data["questions"]}
     assert data["pools"][0]["name"] == "Invented Course"
     assert rows["co-001"]["errors"] == 1 and rows["co-001"]["variants"] == ["co-002"]
-    assert rows["co-002"]["variant_of"] == "co-001" and rows["co-002"]["public"] is False
+    assert rows["co-002"]["variant_of"] == "co-001" and rows["co-002"]["quiz"] is False
     assert "blue" in rows["co-001"]["search"]  # English text is searchable as well
 
 
@@ -201,7 +201,7 @@ def test_open_file_only_inside_opened_pools(module_with_questions, tmp_path):
 def test_cli_list_searches_a_whole_module(module_with_questions, capsys):
     from markwise.cli import main
     _, path, _ = module_with_questions
-    assert main(["question", "list", path, "--search", "sky", "--public", "no", "--json"]) == 0
+    assert main(["question", "list", path, "--search", "sky", "--use", "exam", "--json"]) == 0
     assert [r["id"] for r in json.loads(capsys.readouterr().out)] == ["co-002"]
 
 

@@ -12,9 +12,9 @@
   // The settings of a question below its text and answers that have no label in its heading, each saved the moment
   // it changes: the question a variant varies, the lines and half points of free text, figures and code, where the
   // content is taught, and the help of the language model. `data` is the question with what a variant inherits
-  // filled in, `lang` the language shown, `practice` the practice questions of the pool, and `save(fields)` saves the
+  // filled in, `lang` the language shown, `quizzes` the quiz questions of the pool, and `save(fields)` saves the
   // fields it is given.
-  let { question, data, lang, practice = [], save } = $props();
+  let { question, data, lang, quizzes = [], save } = $props();
 
   const own = $derived(question.data);
   // Code is one text for all languages, or one per language where only its texts differ (print("kalt") / print("cold")).
@@ -29,12 +29,12 @@
   const isChoice = $derived(data.type === "single" || data.type === "multiple");
   const copy = (value) => JSON.parse(JSON.stringify(value ?? null));
 
-  const uses = $derived({ public: own.public === true, exam: typeof own.exam === "boolean" ? own.exam : !own.public });
+  const uses = $derived({ quiz: own.quiz === true, exam: own.exam !== false });
 
   // A variant varies a question of the same kind: free text a free-text question, labels a labelling question, choice
   // a choice question.
   const kindOf = (type) => (type === "free_text" || type === "labels" ? type : "choice");
-  const variantChoices = $derived(practice.filter((p) => p.concept === own.concept && p.id !== own.id
+  const variantChoices = $derived(quizzes.filter((p) => p.concept === own.concept && p.id !== own.id
     && kindOf(p.type) === kindOf(data.type)));
 
   // --- figures and code ------------------------------------------------------------------------------------
@@ -146,9 +146,9 @@
 {/snippet}
 
 <section class="preview-section details-panel">
-  {#if !uses.public || data.type === "free_text" || data.type === "labels" || (uses.exam && (data.type === "single" || data.type === "multiple"))}
+  {#if uses.exam || isVariant || data.type === "free_text" || data.type === "labels" || (uses.exam && (data.type === "single" || data.type === "multiple"))}
   <div class="form-grid">
-    {#if !uses.public}
+    {#if uses.exam || isVariant}
       <label class="field">
         <span>{t("edit.variantOf")}</span>
         <select class="select select-small" value={own.variant_of ?? ""} onchange={(e) => save({ variant_of: e.currentTarget.value })}>

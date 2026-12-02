@@ -19,7 +19,8 @@ with its feedback as an indented quote, and at the end a takeaway as a quote of 
 
 The languages are joined by identifier, or by position where a quiz has none. A question without an identifier
 gets a new one from the pool; one whose text in the first language is already in the concept is not imported
-twice. Every imported question is a draft for practice (`public: true`): releasing is the examiners' step.
+twice. Every imported question is a draft for quizzes only (`quiz: true`, `exam: false`): releasing is the
+examiners' step.
 """
 
 from __future__ import annotations
@@ -263,7 +264,7 @@ def import_quiz(pool: Pool, folder: Path | str, concept: str | None = None, name
         codes = {lang: v.code for lang, v in versions.items()}
         fields: dict = {
             "id": qid, "concept": concept, "type": qtype, "level": levels.get(qid) or default_level(q),
-            "time_seconds": default_seconds(qtype, bool(q.code)), "status": "draft", "public": True,
+            "time_seconds": default_seconds(qtype, bool(q.code)), "status": "draft", "exam": False, "quiz": True,
             "stem": _texts({lang: v.stem for lang, v in versions.items()}),
         }
         if author:

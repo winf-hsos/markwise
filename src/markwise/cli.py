@@ -117,9 +117,7 @@ def _keep(row: dict, args) -> bool:
         value = getattr(args, key, None)
         if value and row[key] != value:
             return False
-    if args.public is not None and row["public"] != (args.public == "yes"):
-        return False
-    if args.use == "practice" and not row["public"]:
+    if args.use == "quiz" and not row["quiz"]:
         return False
     if args.use == "exam" and not row["exam"]:
         return False
@@ -133,7 +131,7 @@ def _keep(row: dict, args) -> bool:
 
 
 def _use(row: dict) -> str:
-    return "both" if row["public"] and row["exam"] else "practice" if row["public"] else "exam"
+    return "both" if row["quiz"] and row["exam"] else "quiz" if row["quiz"] else "exam"
 
 
 def cmd_question_list(args) -> int:
@@ -842,8 +840,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--status")
     p.add_argument("--type", choices=TYPES)
     p.add_argument("--level")
-    p.add_argument("--use", choices=("practice", "exam"), help="questions meant for practice, or for exams (both count for each)")
-    p.add_argument("--public", choices=("yes", "no"), help="only questions that are (not) shown for practice")
+    p.add_argument("--use", choices=("exam", "quiz"), help="questions meant for exams, or for quizzes (both count for each)")
     p.set_defaults(func=cmd_question_list)
     p = question.add_parser("show", parents=[common])
     p.add_argument("pool")
@@ -857,13 +854,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = question.add_parser("set", parents=[common], help="change one field, for example level, stem.de or options.b.correct")
     p.add_argument("pool")
     p.add_argument("id")
-    p.add_argument("field", help="dotted path: level, public, exam, variant_of, stem.de, code_language, options.b.text.en, options.b.correct …")
+    p.add_argument("field", help="dotted path: level, exam, quiz, variant_of, stem.de, code_language, options.b.text.en, options.b.correct …")
     p.add_argument("value", help="the new value; true, false and numbers are understood, everything else is text")
     p.set_defaults(func=cmd_question_set)
     for name, func, text, by in (
         ("release", cmd_question_release, "release a question as examiner (adds you to released_by)", True),
         ("withdraw", cmd_question_withdraw, "take back your release; without any left the question is a draft", True),
-        ("variant", cmd_question_variant, "create an exam variant of a practice question, as a copy to vary", True),
+        ("variant", cmd_question_variant, "create an exam variant of a quiz question, as a copy to vary", True),
         ("retire", cmd_question_retire, "keep a question but take it out of every new exam", False),
         ("restore", cmd_question_restore, "take a retired question back, as a draft", False),
     ):

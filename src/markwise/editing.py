@@ -111,15 +111,6 @@ def apply(data: CommentedMap, fields: dict) -> bool:
                 del data[key]
                 changed = True
             continue
-        if key == "exam":
-            # Written only where it differs from its default (exam questions are those not public), so that
-            # files keep their shape until a question is meant for both.
-            public = fields.get("public", data.get("public") is True)
-            if value == (not public):
-                if "exam" in data:
-                    del data["exam"]
-                    changed = True
-                continue
         if key in OPTIONAL and _empty(value):
             if key in data:  # the editor emptied an optional field
                 del data[key]

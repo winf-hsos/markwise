@@ -206,6 +206,8 @@ def test_the_command_line_shows_the_model_a_variant_with_its_inherited_settings(
     from markwise.cli import _model_fields
     pool = Pool.create(tmp_path / "pool", PoolSettings(name="P", languages=["de"]))
     task = pool.new_question("transfer", "free_text", author="")
+    task.data["quiz"] = True  # only a quiz question gets exam variants
+    task.save()
     variant = lifecycle.create_variant(pool, task.id, "")
     fields = _model_fields(pool, variant.id)
     assert "type" not in variant.data and fields["type"] == "free_text" and fields["lines"] == 8

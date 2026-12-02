@@ -16,7 +16,7 @@ ERROR, WARNING, NOTE = "error", "warning", "note"
 # An option this many times longer than the average of the others may give the answer away.
 LENGTH_FACTOR = 1.8
 LENGTH_MIN_CHARS = 25
-PRACTICE_MIN_OPTIONS = 2  # a question only for practice: a choice needs two options at least
+QUIZ_MIN_OPTIONS = 2  # a question only for quizzes: a choice needs two options at least
 MAX_LABELS = 12  # markers in one figure: more fit neither the figure nor the page
 
 
@@ -48,7 +48,7 @@ def check_question(q: Question, pool: Pool) -> list[Finding]:
         out.append(Finding(severity, q.id or q.path.stem, message, str(q.path), code,
                            {k: str(v) for k, v in params.items()}))
 
-    for key in ("id", "concept", "type", "level", "status", "public", "stem"):
+    for key in ("id", "concept", "type", "level", "status", "stem"):
         if q.get(key) is None:
             add(ERROR, "field_missing", f"field '{key}' is missing", field=key)
     if q.path is not None:
@@ -65,12 +65,12 @@ def check_question(q: Question, pool: Pool) -> list[Finding]:
         add(ERROR, "level_invalid", f"level '{q.level}' is not one of {', '.join(LEVELS)}", value=q.level)
     if "status" in q.data and q.status not in STATUSES:
         add(ERROR, "status_invalid", f"status '{q.status}' is not one of {', '.join(STATUSES)}", value=q.status)
-    if "public" in q.data and not isinstance(q.data["public"], bool):
-        add(ERROR, "public_bool", "public must be true or false")
+    if "quiz" in q.data and not isinstance(q.data["quiz"], bool):
+        add(ERROR, "quiz_bool", "quiz must be true or false")
     if "exam" in q.data and not isinstance(q.data["exam"], bool):
         add(ERROR, "exam_bool", "exam must be true or false")
-    elif q.data.get("public") is False and q.data.get("exam") is False:
-        add(ERROR, "no_use", "the question is meant neither for practice nor for exams")
+    elif not q.exam and not q.quiz:
+        add(ERROR, "no_use", "the question is meant neither for exams nor for quizzes")
 
     if q.status == "retired":
         return out  # retired questions only need to stay readable
@@ -148,8 +148,8 @@ def _check_labels(q: Question, pool: Pool, add) -> None:
                 label=label.get("id"), langs=", ".join(missing))
     if not q.images:
         add(WARNING, "label_figure", "a labelling question needs the figure with its markers")
-    if q.public:
-        add(NOTE, "label_practice", "the practice platform and the live quiz show choice questions only")
+    if q.quiz:
+        add(NOTE, "label_quiz", "quizzes show choice questions only")
 
 
 def _check_options(q: Question, pool: Pool, add) -> None:
@@ -159,9 +159,9 @@ def _check_options(q: Question, pool: Pool, add) -> None:
         add(ERROR, "field_missing", "field 'options' is missing", field="options")
         return
     if not (s.min_options <= len(options) <= s.max_options):
-        if not q.exam and not q.variant_of and PRACTICE_MIN_OPTIONS <= len(options) <= s.max_options:
-            # The lower bound is the exam rule of § 5 (3) a AT; a question only for practice may have fewer.
-            add(NOTE, "option_count_practice", f"{len(options)} options: enough for practice, too few for an exam "
+        if not q.exam and QUIZ_MIN_OPTIONS <= len(options) <= s.max_options:
+            # The lower bound is the exam rule of § 5 (3) a AT; a question only for quizzes may have fewer.
+            add(NOTE, "option_count_quiz", f"{len(options)} options: enough for a quiz, too few for an exam "
                 f"(at least {s.min_options})", count=len(options), min=s.min_options)
         else:
             add(ERROR, "option_count", f"{len(options)} options, allowed are {s.min_options} to {s.max_options}",
@@ -225,10 +225,8 @@ def check_pool(pool: Pool, loaded: tuple | None = None) -> list[Finding]:
                                         "variant_concept", {"id": q.variant_of}))
             if q.variant_of == q.id:
                 findings.append(Finding(ERROR, q.id, "a question cannot be a variant of itself", str(q.path), "variant_self"))
-            if q.public:
-                findings.append(Finding(ERROR, q.id, "an exam variant must not be public", str(q.path), "variant_public"))
-        elif q.public and not q.exam and q.type in ("single", "multiple") and q.id not in has_variant:
-            findings.append(Finding(NOTE, q.id, "practice question without an exam variant", str(q.path), "no_variant"))
+        elif q.quiz and not q.exam and q.type in ("single", "multiple") and q.id not in has_variant:
+            findings.append(Finding(NOTE, q.id, "quiz question without an exam variant", str(q.path), "no_variant"))
 
     known = set(pool.concepts())
     for concept in sorted(known - {q.concept for q in questions}):

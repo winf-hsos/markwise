@@ -75,19 +75,19 @@ def withdraw(pool: Pool, qid: str, author: str | None = None) -> Question:
 
 
 def create_variant(pool: Pool, qid: str, author: str | None = None) -> Question:
-    """A new exam question in the same concept: its texts start as a copy of the practice question it varies,
+    """A new exam question in the same concept: its texts start as a copy of the quiz question it varies,
     its settings (type, level, time and the like) are inherited from that question until it sets its own."""
     original = pool.find(qid)
-    if not original.public:
-        raise LifecycleError("not_practice", f"{qid} is not a practice question")
+    if not original.quiz:
+        raise LifecycleError("not_quiz", f"{qid} is not a quiz question")
     if original.variant_of:
         raise LifecycleError("is_variant", f"{qid} is itself an exam variant")
     name = default_author() if author is None else author
     new_id = pool.next_variant_id(original.id)
-    skip = {"id", "status", "public", "exam", "variant_of", "released_by", "created_by", "created_at",
+    skip = {"id", "status", "exam", "quiz", "variant_of", "released_by", "created_by", "created_at",
             "changed_by", "changed_at", *INHERITED}
     fields = {key: copy.deepcopy(value) for key, value in original.data.items() if key not in skip}
-    fields.update(id=new_id, status="draft", public=False, variant_of=original.id)
+    fields.update(id=new_id, status="draft", exam=True, quiz=False, variant_of=original.id)
     if name:
         fields.update(created_by=name, created_at=today())
     data: CommentedMap = ordered(fields)

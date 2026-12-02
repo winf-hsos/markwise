@@ -81,8 +81,8 @@ def rows(pool: Pool, lang: str = "de") -> list[dict]:
             "level": q.level,
             "time_seconds": q.get("time_seconds"),
             "status": q.status,
-            "public": q.public,
             "exam": q.exam,
+            "quiz": q.quiz,
             "variant_of": q.variant_of,
             "modified": q.path.stat().st_mtime,
             "variants": variants.get(q.id, []),
@@ -99,7 +99,7 @@ def rows(pool: Pool, lang: str = "de") -> list[dict]:
     for e in load_errors:
         result.append({
             "id": e.path.stem, "pool": str(pool.root), "pool_name": pool.settings.name,
-            "concept": e.path.parent.name, "concept_name": e.path.parent.name, "type": "", "level": "", "status": "", "public": False, "exam": False,
+            "concept": e.path.parent.name, "concept_name": e.path.parent.name, "type": "", "level": "", "status": "", "exam": False, "quiz": False,
             "modified": e.path.stat().st_mtime,
             "variant_of": None, "variants": [], "stem": "", "options": 0, "errors": 1, "warnings": 0,
             "path": str(e.path), "search": e.path.stem.lower(), "unreadable": e.message,
@@ -125,10 +125,10 @@ def concept_overview(pool: Pool, lang: str = "de") -> list[dict]:
             "levels": {v: count("level", v) for v in ("remember", "understand", "apply")},
             "types": {v: count("type", v) for v in ("single", "multiple", "free_text", "labels")},
             "statuses": {v: count("status", v) for v in ("draft", "released", "piloted")},
-            "practice": sum(1 for r in items if r["public"]),
+            "quiz": sum(1 for r in items if r["quiz"]),
             "exam": sum(1 for r in items if r["exam"]),
-            "both": sum(1 for r in items if r["public"] and r["exam"]),
-            "without_variant": sum(1 for r in items if r["public"] and not r["exam"] and r["type"] in ("single", "multiple")
+            "both": sum(1 for r in items if r["quiz"] and r["exam"]),
+            "without_variant": sum(1 for r in items if r["quiz"] and not r["exam"] and r["type"] in ("single", "multiple")
                                    and not r["variants"]),
             "with_errors": sum(1 for r in items if r["errors"]),
             "with_warnings": sum(1 for r in items if r["warnings"] and not r["errors"]),
@@ -153,8 +153,6 @@ def variant_findings(q: Question, pool: Pool) -> list[Finding]:
     elif original[0].parent.name != q.concept:
         out.append(Finding(ERROR, q.id, f"variant_of '{q.variant_of}' belongs to another concept", str(q.path),
                            "variant_concept", {"id": q.variant_of}))
-    if q.public:
-        out.append(Finding(ERROR, q.id, "an exam variant must not be public", str(q.path), "variant_public"))
     return out
 
 

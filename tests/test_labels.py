@@ -15,7 +15,7 @@ from markwise.importer import import_pool
 from markwise.module import Module
 from markwise.question import insert_field
 
-from test_core import write_legacy
+from test_core import release_legacy, write_legacy
 from test_scans import a_everywhere, filled_in, tick, write_pdf
 
 
@@ -31,6 +31,7 @@ def _figure(pool, name="shapes"):
 @pytest.fixture
 def module(tmp_path):
     import_pool(write_legacy(tmp_path / "legacy"), tmp_path / "pool")
+    release_legacy(tmp_path / "pool", "co-002")
     return Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
 
 
@@ -54,7 +55,7 @@ def codes(q, pool):
 def test_a_new_labelling_question_is_for_exams_and_asks_for_its_terms(module):
     pool = module.open_pools()[0]
     q = pool.new_question("colours", "labels", author="")
-    assert q.public is False and q.exam is True and [label["id"] for label in q.labels] == ["a", "b", "c"]
+    assert q.quiz is False and q.exam is True and [label["id"] for label in q.labels] == ["a", "b", "c"]
     assert {"stem_missing", "label_answer_missing", "label_figure"} <= codes(q, pool)
     done = labelling(pool)
     assert {f.code for f in check_question(done, pool) if f.severity == "error"} == set()

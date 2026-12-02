@@ -66,9 +66,9 @@ The examiner sets up a module once: name and short name (shown in lists and on t
 
 **Types.** `single` (one correct answer), `multiple` (one or more correct answers) and `free_text`.
 
-**Fields of every question.** An identifier assigned by the app (for example `aa-015`), the concept it belongs to, the cognitive level, the status, whether it is meant for practice, for exams or for both, the languages (German and English side by side), the question text with optional code, image or formula, and for exam variants the practice question they are a variant of. The format is described in [question-format.md](question-format.md).
+**Fields of every question.** An identifier assigned by the app (for example `aa-015`), the concept it belongs to, the cognitive level, the status, whether it is meant for exams, for quizzes (the practice platform and the live quiz of Classroom Live) or for both, the languages (German and English side by side), the question text with optional code, image or formula, and for exam variants the quiz question they are a variant of. The format is described in [question-format.md](question-format.md).
 
-**Status.** `draft`, `released`, `piloted` (used in an exam and unremarkable in the item analysis) and `retired`. Identifiers are never reused.
+**Status.** `draft`, `released`, `piloted` (used in an exam and unremarkable in the item analysis) and `retired`. Identifiers are never reused. Only released questions are used anywhere: a question goes into an exam or a quiz only with the status `released` or `piloted`, while a draft stays in the pool.
 
 **Multiple choice.** At least four options, each with a short justification of why it is right or wrong.
 
@@ -79,20 +79,20 @@ The examiner sets up a module once: name and short name (shown in lists and on t
 **Who wrote it.** A question records who created it and who changed it last, with the date, because several examiners may work on one pool in a shared folder. There is one point strip per question; a second marking is not supported inside Markwise.
 
 **Working with questions.**
-- Browse, search and filter by concept, level, status, type, public or exam, language.
+- Browse, search and filter by concept, level, status, type, use (exam or quiz), language.
 - Create from a template per type; edit in place, on the question as it reads in print: a click turns a text into its Markdown, and the settings, rationales and figures sit below the question under **Details**, hidden until wanted. A question opened from an exam is changed the same way. Saving overwrites the file and keeps fields, comments and layout Markwise does not edit; there is no version history.
 - Deleting a question that has never been in an exam removes the file after a confirmation. A question that has been in an exam is retired instead, so that past exams and their statistics stay traceable.
 - Rules are checked while typing (for example at least four options, no option that gives itself away by its length).
 - Release: a question becomes `released` once examiners have read it; who released it is recorded in the file (`released_by`). A release stays when the question is edited later; only the examiner who gave it takes it back.
 - When two people edit the same question in a shared folder at the same time, Markwise notices on saving that the file changed in the meantime and shows both versions instead of silently overwriting the other person's work.
 - Statistics per question from past exams: difficulty, discrimination, how often each wrong option was chosen.
-- Export of the public questions for a practice platform.
+- The quizzes themselves are not part of Markwise: the quiz export of the Hands-on Computer Science platform, a separate tool, reads the pools and takes only questions with `quiz: true` that are released or piloted.
 
 ## Exams
 
 **Shuffling.** Chosen per exam, in one of three ways: an individual order of questions and options for every participant, four fixed groups A to D, or the same order of questions for everyone with the options shuffled per participant. The QR code tells Markwise which order a booklet has.
 
-**Putting an exam together.** Choose a blueprint (how many questions per concept and level), let Markwise draw the questions or choose them by hand, and check the blueprint and the rules (for example no two variants of the same practice question). Preview the booklet, then **freeze** the exam.
+**Putting an exam together.** Choose a blueprint (how many questions per concept and level), let Markwise draw the questions or choose them by hand, and check the blueprint and the rules (for example only released questions, and no two variants of the same question). Preview the booklet, then **freeze** the exam.
 
 For multiple-choice exams under § 5 (3) of the general examination regulations, freezing also records what the regulations require beforehand: at least two examiners who chose the material, the weight of every question and the correct answers. Markwise warns when fewer than two examiners are entered, and it never gives negative points across a question.
 
@@ -201,3 +201,4 @@ The repository holds code, documentation and invented test data only. Real exams
 17. **Releases stay:** editing a released question keeps it `released` with its examiners; a release ends only when the examiner who gave it takes it back. The status and its field are called `released` and `released_by` (before: `reviewed`, `reviewed_by`, still read) (Nicolas, 2026-10-27).
 18. **Identifiers per pool:** new questions are numbered per pool, with a prefix made from the pool's name (`lifi-007`), not per concept, so that a question can change its concept without its identifier saying otherwise; imported questions keep their concept prefixes, and a question that changes its concept keeps its identifier (Nicolas, 2026-10-27).
 19. **One pool per area of the platform:** the questions live in central pools in `02 - Lehrinhalte/Fragenpools` (first `computer-science`), from which the practice quizzes of Hands-on Computer Science, the live quiz and the exams draw. Markwise imports the platform's quizzes once (`import-quiz`); a question meant only for practice may have fewer than four options, a takeaway sentence belongs to the format, and code may differ per language (Nicolas, 2026-11-09).
+20. **Exam and quiz, only released questions:** a question has two uses, exam and quiz, and the field `public` (shown for practice) gives way to `quiz` (may be used on the practice platform and in the live quiz); without the fields a question is meant for exams and not for quizzes, and older files are read with their earlier meaning. A question is used anywhere only once it is released or piloted, so a draft in an exam is an error and drawing by a blueprint skips it. An exam variant may be a quiz question as well, and variants are still made from quiz questions (Nicolas, 2026-12-02).

@@ -36,7 +36,7 @@ def test_two_examiners_release_and_withdraw(pool):
 
 def test_release_is_no_change_of_content(pool):
     q = lifecycle.release(pool, "co-001", "Examiner A")
-    assert "changed_by" not in q.data and list(q.data.keys()).index("released_by") > list(q.data.keys()).index("public")
+    assert "changed_by" not in q.data and list(q.data.keys()).index("released_by") > list(q.data.keys()).index("quiz")
 
 
 def test_a_question_with_errors_cannot_be_released(pool):
@@ -59,7 +59,7 @@ def test_releasing_needs_a_name(pool, monkeypatch):
 def test_exam_variant_starts_as_a_copy(pool):
     lifecycle.release(pool, "co-001", "Examiner A")
     variant = lifecycle.create_variant(pool, "co-001", "Examiner B")
-    assert variant.id == "co-001-v1" and variant.variant_of == "co-001" and not variant.public and variant.exam
+    assert variant.id == "co-001-v1" and variant.variant_of == "co-001" and not variant.quiz and variant.exam
     assert variant.status == "draft" and "released_by" not in variant.data and variant.get("created_by") == "Examiner B"
     assert variant.data["stem"]["en"] == pool.find("co-001").data["stem"]["en"]
     assert variant.path == pool.path_for("colours", "co-001-v1")
@@ -83,7 +83,7 @@ def test_api_steps_answer_with_the_question_or_a_code(pool, monkeypatch):
     api = Api()
     assert api.whoami()["data"] == "examiner-a"
     assert api.release_question(str(pool.root), "co-001")["data"]["data"]["released_by"] == ["examiner-a"]
-    assert api.create_variant(str(pool.root), "co-002")["code"] == "not_practice"
+    assert api.create_variant(str(pool.root), "co-002")["code"] == "not_quiz"
     variant = api.create_variant(str(pool.root), "co-001")["data"]
     assert api.delete_question(str(pool.root), variant["id"])["data"]["outcome"] == "deleted"
     assert api.delete_question(str(pool.root), "co-001")["data"]["outcome"] == "retired"  # released: only retired
@@ -135,7 +135,7 @@ def test_an_orphaned_variant_reports_what_it_lacks(pool):
 
 
 def _draft_parent_with_variants(pool):
-    """A draft practice question with two variants; the first sets its own level, the second inherits everything."""
+    """A draft quiz question with two variants; the first sets its own level, the second inherits everything."""
     variants = [lifecycle.create_variant(pool, "co-001", "Examiner B") for _ in range(2)]
     editing.save(pool, variants[0].id, {"level": "remember"}, author="")
     return variants
@@ -171,7 +171,7 @@ def test_detached_variants_become_questions_of_their_own(pool):
     own, inherited = pool.find(f"{p}-001"), pool.find(f"{p}-002")
     assert own.data["level"] == "remember"  # its own value stays
     assert inherited.data["level"] == parent_level and "type" in inherited.data  # inherited settings are written in
-    assert not own.variant_of and not inherited.variant_of and not inherited.public and inherited.exam
+    assert not own.variant_of and not inherited.variant_of and not inherited.quiz and inherited.exam
     assert pool.next_id(p) == f"{p}-004"
     assert not [f for f in check_pool(pool) if f.question in (f"{p}-001", f"{p}-002") and f.severity == "error"]
 
@@ -181,6 +181,7 @@ def test_a_free_text_question_can_have_variants_that_inherit_lines_and_half_poin
     task.data["stem"]["en"] = "A file of 3 MB is sent over a line of 8 Mbit/s. How long does it take?"
     task.data["half_points"] = True
     task.data["lines"] = 6
+    task.data["quiz"] = True  # only a quiz question gets exam variants
     task.save()
     variant = lifecycle.create_variant(pool, task.id, "Examiner B")
     assert variant.id == f"{task.id}-v1" and "lines" not in variant.data and "half_points" not in variant.data

@@ -17,7 +17,7 @@ from markwise.module import Module
 from markwise.scan.model import TICKED
 from markwise.scan.reader import read_page_image
 
-from test_core import write_legacy
+from test_core import release_legacy, write_legacy
 
 DPI = 150
 
@@ -25,6 +25,7 @@ DPI = 150
 @pytest.fixture
 def exam(tmp_path):
     import_pool(write_legacy(tmp_path / "legacy"), tmp_path / "pool")
+    release_legacy(tmp_path / "pool", "co-002")
     module = Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
     pool = module.open_pools()[0]
     task = pool.new_question("colours", "free_text", author="Examiner A")

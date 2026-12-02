@@ -19,10 +19,10 @@
   // `editable` lets each text turn into a field for its Markdown on a click; `onchange(fields)` receives what changed,
   // in the shape the editor saves, so that the page can save it at once. An editable question shows only its text,
   // figures, code and answers; `details` adds below them the rationales, all settings, the findings and where the
-  // question comes from, each setting changed in place. `practice` lists the pool's practice questions for the
+  // question comes from, each setting changed in place. `quizzes` lists the pool's quiz questions for the
   // choice which one a variant varies, and `fresh` opens the text of a question just created for typing.
   let { question, variants = [], compact = false, onopen, onedit, onaction, me = "", lifecycle = true, language = null,
-    editable = false, onchange, details = $bindable(false), practice = [], fresh = false, onmove } = $props();
+    editable = false, onchange, details = $bindable(false), quizzes = [], fresh = false, onmove } = $props();
 
   // A variant shows the settings it inherits from its parent where it sets none of its own.
   const data = $derived.by(() => {
@@ -45,7 +45,7 @@
   const retired = $derived(data.status === "retired");
   const hasErrors = $derived(question.findings.some((f) => f.severity === "error"));
   const actions = $derived([
-    ...(data.public && !data.variant_of
+    ...(data.quiz && !data.variant_of
       ? [{ label: t("life.variant"), icon: "copy", onclick: () => onaction?.("variant") }] : []),
     { label: t("q.openFile"), icon: "upload", onclick: () => onopen?.(question.path) },
     ...(data.status === "draft" ? [{ label: t("life.delete"), icon: "trash", onclick: () => onaction?.("delete") }] : []),
@@ -118,10 +118,7 @@
   const open = $derived(!can || details); // everything below the answers shows
   const problems = $derived(question.findings.filter((f) => f.severity !== "note"));
 
-  const useOf = (d) => {
-    const exam = typeof d.exam === "boolean" ? d.exam : !d.public;
-    return d.public && exam ? "both" : d.public ? "practice" : "exam";
-  };
+  const useOf = (d) => (d.quiz === true && d.exam !== false ? "both" : d.quiz === true ? "quiz" : "exam");
   const useKey = (d) => `use.${useOf(d)}`;
 
   // --- the labels in the heading: each opens the choice of its setting --------------------------------
@@ -138,8 +135,8 @@
     ...["remember", "understand", "apply"].map((v) => ({ value: v, label: t(`level.${v}`) })),
     ...inheritChip("level", (v) => t(`level.${v}`)),
   ]);
-  const useOptions = ["practice", "exam", "both"].map((v) => ({ value: v, label: t(`use.${v}`) }));
-  const USES = { practice: { public: true, exam: false }, exam: { public: false, exam: true }, both: { public: true, exam: true } };
+  const useOptions = ["exam", "quiz", "both"].map((v) => ({ value: v, label: t(`use.${v}`) }));
+  const USES = { exam: { exam: true, quiz: false }, quiz: { exam: false, quiz: true }, both: { exam: true, quiz: true } };
   const inheritedNote = (key) => (isInherited(key) ? t("edit.inherited", { id: parentId }) : "");
 
   function setType(type) {
@@ -199,12 +196,8 @@
         {:else}
           <span class="tag" class:ok={data.status === "released" || data.status === "piloted"}>{t(`status.${data.status}`)}</span>
         {/if}
-        {#if data.variant_of}
-          <span class="tag" title={t("q.variantExamOnly")}>{t("use.exam")}</span>
-        {:else}
-          <TagPick label={t(useKey(question.data))} heading={t("edit.use")} hint={t("pick.hint")} value={useOf(question.data)}
-            options={useOptions} onchoose={(use) => save(USES[use])} />
-        {/if}
+        <TagPick label={t(useKey(question.data))} heading={t("edit.use")} hint={t("pick.hint")} value={useOf(question.data)}
+          options={useOptions} onchoose={(use) => save(USES[use])} />
       {:else}
         <span class="tag">{t(`type.${data.type}`)}</span>
         {#if data.level}<span class="tag">{t(`level.${data.level}`)}</span>{/if}
@@ -349,7 +342,7 @@
   {/if}
 
   {#if can && details}
-    <QuestionDetails {question} {data} lang={shown} {practice} {save} />
+    <QuestionDetails {question} {data} lang={shown} {quizzes} {save} />
   {/if}
 
   {#if open || problems.length}
@@ -371,7 +364,7 @@
   <section class="preview-section">
     <dl class="meta">
       <dt>{t("q.meta.concept")}</dt><dd>{question.concept_name ?? data.concept}{#if question.concept_description}<span class="muted small concept-desc">{question.concept_description}</span>{/if}</dd>
-      {#if data.public}
+      {#if data.quiz && !data.variant_of}
         <dt>{t("q.variants")}</dt><dd>{variants.length ? variants.join(", ") : t("q.noVariant")}</dd>
       {/if}
       {#if data.variant_of}

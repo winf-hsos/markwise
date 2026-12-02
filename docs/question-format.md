@@ -39,10 +39,10 @@ concept: code-systems      # the concept's identifier, equal to the folder name
 type: single               # single | multiple | free_text
 level: understand          # remember | understand | apply
 time_seconds: 60           # how long answering takes, in seconds (5 to 3600); the exam turns it into points
-status: draft              # draft | released | piloted | retired
-public: true               # shown to students for practice
-exam: true                 # may be drawn for an exam; without the field: true exactly when public is false
-variant_of: cs-001         # exam variants only (id cs-001-v1, cs-001-v2 …): the practice question they vary
+status: draft              # draft | released | piloted | retired; only released or piloted questions are used anywhere
+exam: true                 # may be used in an exam; without the field: true
+quiz: false                # may be used in quizzes (the practice platform and the live quiz of Classroom Live); without the field: false
+variant_of: cs-001         # exam variants only (id cs-001-v1, cs-001-v2 …): the quiz question they vary
 released_by: [Examiner A, Examiner B]   # the examiners who released it; releasing makes a draft released
 created_by: Examiner A     # written by Markwise: who created the question, and when
 created_at: 2026-10-24
@@ -79,7 +79,9 @@ keep_order: true           # optional: a shuffled exam leaves the options in thi
 
 Identifiers are never reused: a question that is not a draft is retired instead of deleted, and its file stays. Only a deleted draft frees its identifier.
 
-A question can be meant for practice, for exams, or for both. An exam variant is never public, because a variant students have seen no longer tests whether they understood the practice question.
+A question can be meant for exams, for quizzes, or for both, and a new question starts as `exam: true` and `quiz: false`. Whatever its use, a question appears in an exam or a quiz only once it is released: its status has to be `released` or `piloted`, since a piloted question has been released before. Exam variants are created from quiz questions, and a variant may itself be used in quizzes as well.
+
+Files written before 2 December 2026 say `public` instead of `quiz`, and a missing `exam` meant there that the question was for exams exactly when it was not public. Markwise reads `public` as `quiz` at the same place in the file, writes out `exam` with the old meaning where the field was missing, and saves the new names the next time it saves the question.
 
 An exam variant inherits `type`, `level`, `time_seconds`, `coverage`, `misconception` and, for free text, `lines` and `half_points` from the question named in `variant_of` whenever its own file does not set them. Markwise writes a new variant without these fields, so that a change at the parent reaches it; a variant that sets one of them keeps its own value until the field is removed again. Its identifier is the parent's with `-v` and a running number, which is never given twice.
 
@@ -100,9 +102,9 @@ marking_notes: {de: "...", en: "..."}
 
 Points are not part of a question. They belong to an exam, which suggests them from the questions' times and fixes them when it is frozen (§ 5 (3) c of the general examination regulations); how difficult a question really is, the item analysis measures after an exam.
 
-A choice question may end in a `takeaway: {de: "...", en: "..."}`: the sentence a student should keep, shown in practice after the answer and never printed in an exam.
+A choice question may end in a `takeaway: {de: "...", en: "..."}`: the sentence a student should keep, shown in the quiz after the answer and never printed in an exam.
 
-A question meant only for practice (`exam` false) may have two or three options; one that may go into an exam needs at least four (§ 5 (3) a of the general examination regulations).
+A question not meant for exams (`exam: false`) may have two or three options; one that may go into an exam needs at least four (§ 5 (3) a of the general examination regulations).
 
 Texts may use inline Markdown: `**bold**`, `*italic*` and `` `code` ``.
 
@@ -114,13 +116,15 @@ Fields Markwise does not know stay in the file when Markwise saves it, together 
 
 `markwise check <pool>` reports errors (the question cannot be used), warnings (it should be looked at) and notes (worth knowing):
 
-- errors: required fields missing or of the wrong kind, identifier differs from the file name, concept differs from the folder or is unknown, a language missing, too few or too many options, duplicate option ids, the number of correct options does not fit the type, image file missing, `variant_of` pointing to a missing question or another concept, a public exam variant, a question meant neither for practice nor for exams, duplicate identifiers;
+- errors: required fields missing or of the wrong kind, identifier differs from the file name, concept differs from the folder or is unknown, a language missing, too few or too many options, duplicate option ids, the number of correct options does not fit the type, image file missing, `variant_of` pointing to a missing question or another concept, a question meant neither for exams nor for quizzes (`no_use`), duplicate identifiers;
 - errors also: a time outside 5 seconds to one hour;
 - warnings: an option much longer than the others (it may give itself away), an expected answer missing in a language; the feedback on an option is optional and never reported;
-- notes: a question without a time, a question meant only for practice that has no exam variant, a concept without questions.
+- notes: a question without a time, a quiz question without an exam variant (`quiz` true and `exam` false, `no_variant`), two or three options in a question not meant for exams (`option_count_quiz`), a labelling question meant for quizzes, which show choice questions only (`label_quiz`), a concept without questions.
+
+Whether a question is released is not part of this check, because a draft is a normal state in a pool. An exam checks it for every question it holds: a question that is not released yet is an error there (`exam_not_released`), so that the exam can be neither printed nor frozen, and a question not meant for exams is a warning (`exam_not_for_exams`).
 
 Retired questions only have to stay readable.
 
 ## Importing the earlier YAML format
 
-`markwise import <old pool.toml> <new pool folder>` converts a question bank in the earlier format (German keys: `konzept`, `niveau`, `oeffentlich`, `frage`, `richtig`, `optionen` with `kennung`, `text`, `begruendung`) into this format. It maps the keys and values, derives `type` from `richtig` (a single letter is `single`, a list is `multiple`), copies the images and keeps unknown fields. Concepts take their names from the concept pages of the website (`title`) and their short descriptions from the `subtitle` or else the first sentence of the summary; a later import fills in names that are still missing and never overwrites one given in Markwise. It never overwrites an existing question: questions that changed in the source since the last import are listed instead.
+`markwise import <old pool.toml> <new pool folder>` converts a question bank in the earlier format (German keys: `konzept`, `niveau`, `oeffentlich`, `frage`, `richtig`, `optionen` with `kennung`, `text`, `begruendung`) into this format. It maps the keys and values, derives `type` from `richtig` (a single letter is `single`, a list is `multiple`), copies the images and keeps unknown fields. `oeffentlich` becomes `quiz`, and `exam` is set to true exactly when the question was not `oeffentlich`, as the earlier format meant it. Concepts take their names from the concept pages of the website (`title`) and their short descriptions from the `subtitle` or else the first sentence of the summary; a later import fills in names that are still missing and never overwrites one given in Markwise. It never overwrites an existing question: questions that changed in the source since the last import are listed instead.

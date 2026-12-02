@@ -17,8 +17,8 @@ from test_draw import make_pool, question
 
 @pytest.fixture
 def module(tmp_path):
-    questions = [question(f"al-{n:03d}", "alpha") for n in range(1, 4)]
-    questions.append(question("al-001-v1", "alpha", variant_of="al-001", image="sketch"))
+    questions = [question(f"al-{n:03d}", "alpha", status="draft") for n in range(1, 4)]
+    questions.append(question("al-001-v1", "alpha", variant_of="al-001", image="sketch", status="draft"))
     pool = make_pool(tmp_path / "pool", questions)
     (pool.images_dir / "sketch.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
     return Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
@@ -76,7 +76,16 @@ def test_a_frozen_exam_reads_its_own_copies_and_cannot_be_changed(module):
 
 def test_an_exam_with_errors_is_not_frozen(module):
     exam = exam_with(module, ["al-002"])
+    lifecycle.release(module.open_pools()[0], "al-002", "Erika Beispiel")  # released, so that only the error stops it
     exam.questions[0].points = 0
     with pytest.raises(FreezeError) as refused:
         freeze(exam, module, by="Erika Beispiel")
     assert refused.value.code == "freeze_errors" and not (exam.root / "Fragen").exists()
+
+
+def test_unreleased_questions_are_named_before_any_other_error(module):
+    exam = exam_with(module, ["al-002"])
+    exam.questions[0].points = 0
+    with pytest.raises(FreezeError) as refused:
+        freeze(exam, module, by="Erika Beispiel")
+    assert refused.value.code == "freeze_unreleased" and refused.value.params["ids"] == "al-002"

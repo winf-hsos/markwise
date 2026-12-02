@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from markwise import yamlio
+from markwise import lifecycle, yamlio
 from markwise.checks import ERROR, NOTE, WARNING, check_pool
 from markwise.cli import main
 from markwise.importer import import_pool
@@ -80,6 +80,13 @@ def write_legacy(root: Path) -> Path:
     return root / "pool.toml"
 
 
+def release_legacy(pool_root: Path, *ids: str) -> None:
+    """The legacy questions are imported as drafts; an exam that is printed or frozen takes released ones only."""
+    pool = Pool.open(pool_root)
+    for qid in ids:
+        lifecycle.release(pool, qid, "Examiner A")
+
+
 @pytest.fixture
 def imported(tmp_path) -> tuple[Path, Pool]:
     legacy = write_legacy(tmp_path / "legacy")
@@ -98,16 +105,17 @@ def test_import_converts_keys_and_values(imported):
     assert pool.settings.concepts["shapes"]["description"] == "Round, square and in between"
     single = pool.find("co-001")
     assert single.type == "single" and single.level == "understand" and single.status == "draft"
-    assert single.public and single.correct_ids == ["a"]
+    assert single.quiz and not single.exam and single.correct_ids == ["a"]
     assert single.get("coverage") == "Deck 01" and single.get("session") == 3
     assert single.get("experiment") == "lab-2"
     assert single.options[0]["feedback"]["en"] == "Yes."
     variant = pool.find("co-002")
     assert variant.type == "multiple" and variant.correct_ids == ["a", "b"] and variant.variant_of == "co-001"
+    assert variant.exam and not variant.quiz  # in the earlier format a question not public was one for exams
     assert (pool.images_dir / "sky.svg").exists()
     text = single.path.read_text(encoding="utf-8")
     assert "# a field the schema does not know" in text
-    assert list(single.data.keys())[:6] == ["id", "concept", "type", "level", "status", "public"]
+    assert list(single.data.keys())[:7] == ["id", "concept", "type", "level", "status", "exam", "quiz"]
 
 
 def test_imported_pool_passes_the_checks(imported):
@@ -157,15 +165,35 @@ def test_checks_find_broken_questions(imported):
     q.data["stem"]["en"] = ""                       # a language missing
     q.save()
     v = pool.find("co-002")
-    v.data["public"] = True                         # an exam variant must not be public
+    v.data["quiz"] = "yes"                          # quiz must be true or false
     v.data["id"] = "co-099"                         # differs from the file name
     v.save()
     found = " | ".join(messages(pool, "co-001") + messages(pool, "co-099"))
     assert "exactly one correct option, has 2" in found
     assert "3 options" in found
     assert "question text missing in en" in found
-    assert "must not be public" in found
+    assert "quiz must be true or false" in found
     assert "differs from the file name" in found
+
+
+def test_an_exam_variant_may_be_a_quiz_question_too(imported):
+    _, pool = imported
+    v = pool.find("co-002")
+    v.data["quiz"] = True
+    v.save()
+    findings = [f for f in check_pool(pool) if f.question == "co-002"]
+    assert [f for f in findings if f.severity == ERROR] == []
+    assert pool.find("co-002").exam and pool.find("co-002").quiz
+
+
+def test_a_question_for_neither_exams_nor_quizzes_is_an_error(imported):
+    _, pool = imported
+    q = pool.find("co-001")
+    q.data["exam"] = False
+    q.data["quiz"] = False
+    q.save()
+    codes = [f.code for f in check_pool(pool) if f.question == "co-001" and f.severity == ERROR]
+    assert "no_use" in codes
 
 
 def test_long_option_gives_itself_away(imported):
@@ -274,7 +302,7 @@ def test_cli_check_and_list_in_json(imported, capsys):
     assert main(["check", str(pool.root), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["counts"]["error"] == 0
-    assert main(["question", "list", str(pool.root), "--public", "no", "--json"]) == 0
+    assert main(["question", "list", str(pool.root), "--use", "exam", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
     assert [q["id"] for q in listed] == ["co-002"]
 

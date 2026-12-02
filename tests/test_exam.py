@@ -15,7 +15,7 @@ from markwise.importer import import_pool
 from markwise.module import Module
 from markwise.pool import Pool
 
-from test_core import write_legacy
+from test_core import release_legacy, write_legacy
 
 
 @pytest.fixture
@@ -53,15 +53,33 @@ def test_an_exam_gets_its_folder_and_takes_questions_with_suggested_points(modul
 def test_the_check_names_what_keeps_an_exam_from_printing(module):
     exam = Exam.create(module, "Check", "2027-01-21", "de", author="")
     pool = module.open_pools()[0]
-    exam.add(module, pool.root, "co-001")  # practice question, parent of co-002
+    exam.add(module, pool.root, "co-001")  # quiz question, parent of co-002
     exam.add(module, pool.root, "co-002")  # its exam variant
     codes = {f.code for f in exam.check(module)}
-    assert {"exam_practice_only", "exam_same_family", "exam_examiners"} <= codes
+    assert {"exam_not_for_exams", "exam_not_released", "exam_same_family", "exam_examiners"} <= codes
     exam.language = "fr"
     assert "exam_language" in {f.code for f in exam.check(module)}
     lifecycle.retire(pool, "co-002")
     exam.language = "de"
     assert "exam_retired" in {f.code for f in exam.check(module)}
+
+
+def test_only_released_questions_may_stand_in_an_exam(module):
+    from markwise.checks import ERROR
+    exam = Exam.create(module, "Released only", "2027-01-21", "de", author="")
+    pool = module.open_pools()[0]
+    exam.add(module, pool.root, "co-002")
+    found = [f for f in exam.check(module) if f.code == "exam_not_released"]
+    assert [(f.severity, f.question) for f in found] == [(ERROR, "co-002")]
+    release_legacy(pool.root, "co-002")
+    assert "exam_not_released" not in {f.code for f in exam.check(module)}
+    q = pool.find("co-002")
+    q.data["status"] = "piloted"  # piloted questions have been released before
+    q.save()
+    assert "exam_not_released" not in {f.code for f in exam.check(module)}
+    lifecycle.retire(pool, "co-002")
+    codes = {f.code for f in exam.check(module)}
+    assert "exam_retired" in codes and "exam_not_released" not in codes  # retired says it all
 
 
 def test_the_api_creates_lists_and_changes_exams(module):
@@ -84,6 +102,7 @@ def test_the_command_line_puts_an_exam_together(module, capsys):
     assert main(["exam", "new", str(module.root), "--title", "Probe", "--date", "2026-12-10", "--json"]) == 0
     folder = json.loads(capsys.readouterr().out)["exam"]
     pool = str(module.open_pools()[0].root)
+    release_legacy(Path(pool), "co-002")  # a draft would be an error in the exam
     assert main(["exam", "add", folder, pool, "co-002", "--points", "2"]) == 0
     capsys.readouterr()
     assert main(["exam", "show", folder, "--json"]) == 0
