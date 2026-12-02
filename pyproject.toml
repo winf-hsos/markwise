@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "markwise"
-version = "0.4.0"
+version = "0.4.1"
 description = "Paper exams with multiple-choice and free-text questions: question pools, exam building, printing, scan reading and grading."
 readme = "README.md"
 requires-python = ">=3.12"
