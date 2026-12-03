@@ -91,6 +91,16 @@ WORDS = {
         "personal_note": "Dieses Heft ist für Sie bestimmt. Prüfen Sie bitte Name und Matrikelnummer und melden Sie "
                          "sich, wenn etwas nicht stimmt.",
         "variant_keys": "Richtige Antworten je Heft", "variant_keys_groups": "Richtige Antworten je Gruppe",
+        "scoring_how": "So wird bewertet",
+        "score_single": "Einfachwahl: Die Punkte gibt es, wenn genau die richtige Antwort angekreuzt ist, sonst keine.",
+        "score_multiple_all": "Mehrfachwahl: Die Punkte gibt es nur, wenn genau die richtigen Antworten angekreuzt "
+                              "sind; fehlt ein Kreuz oder ist eins zu viel, gibt es keine.",
+        "score_multiple_partial": "Mehrfachwahl: Jedes Kreuz bei einer richtigen Antwort bringt einen gleichen Anteil "
+                                  "der Punkte, jedes Kreuz bei einer falschen zieht einen solchen Anteil ab; unter "
+                                  "null Punkte fällt keine Aufgabe.",
+        "score_labels": "Beschriftung: Jede Markierung zählt gleich viel.",
+        "score_labels_half": "Beschriftung: Jede Markierung zählt gleich viel, eine halb richtige zur Hälfte.",
+        "score_free_text": "Freitext: Die Punkte vergeben die Prüfenden nach der erwarteten Antwort.",
     },
     "en": {
         "question": "Question", "points": "points", "point": "point", "date": "Date", "time": "Time",
@@ -120,6 +130,16 @@ WORDS = {
         "personal_note": "This booklet is meant for you. Please check your name and student number, and speak up if "
                          "something is wrong.",
         "variant_keys": "Correct answers per booklet", "variant_keys_groups": "Correct answers per group",
+        "scoring_how": "How answers are scored",
+        "score_single": "Single choice: the points are given when exactly the correct answer is ticked, else none.",
+        "score_multiple_all": "Multiple choice: the points are given only when exactly the correct answers are "
+                              "ticked; with a tick missing or one too many there are none.",
+        "score_multiple_partial": "Multiple choice: each tick on a correct answer earns an equal share of the points, "
+                                  "each tick on a wrong one takes such a share off; no question falls below zero "
+                                  "points.",
+        "score_labels": "Labelling: every marker counts the same.",
+        "score_labels_half": "Labelling: every marker counts the same, a half right one by half.",
+        "score_free_text": "Free text: the examiners award the points by the expected answer.",
     },
 }
 
@@ -364,6 +384,26 @@ def _cover_hints(words: dict) -> list[str]:
     return out
 
 
+def _scoring_rules(exam: Exam, items: list[Item], words: dict) -> str:
+    """How the questions of the exam are scored, one line per kind of question it has, as grading.score and
+    grading.label_score do it: the students should know before they start whether a wrong tick costs points."""
+    kinds = {i.type for i in items}
+    rules = []
+    if "single" in kinds:
+        rules.append(words["score_single"])
+    if "multiple" in kinds:
+        rules.append(words["score_multiple_partial" if exam.scoring == "partial" else "score_multiple_all"])
+    if "labels" in kinds:
+        rules.append(words["score_labels_half" if words.get("half_marks") else "score_labels"])
+    if "free_text" in kinds:
+        rules.append(words["score_free_text"])
+    if not rules:
+        return ""
+    lines = ", ".join(f"text(size: 9.5pt, {_s(rule)})" for rule in rules)
+    return (f"#v(1mm)#text(weight: \"bold\", {_s(words['scoring_how'])})#parbreak()"
+            f"#list(spacing: 1.2mm, {lines})")
+
+
 def _legend_text(words: dict) -> str:
     return f"text(size: 9.5pt, weight: \"bold\", {_s(_examiner_legend(words))})"
 
@@ -556,7 +596,7 @@ def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note
         f"#v(4mm)#block(width: 100%, inset: 4mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), [#text(weight: \"bold\", "
         f"{_s(words['how'])})#parbreak(){_how_to_tick(words)}#parbreak()"
         + "".join(f"#{hint}#parbreak()" for hint in _cover_hints(words))
-        + f"#text(size: 9.5pt, {_s(note)})])\n"
+        + f"#text(size: 9.5pt, {_s(note)})#parbreak(){_scoring_rules(exam, items, words)}])\n"
     )
 
 

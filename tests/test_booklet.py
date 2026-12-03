@@ -266,3 +266,20 @@ def test_the_letters_beside_the_options_can_be_left_out_where_nothing_needs_them
     assert 'luma(45%), "a"' in with_letters and 'luma(45%)' not in without and "letter: 0mm" in without
     printed = booklet.print_exam(exam, booklets=1)
     _read_back(printed, printed.folder / printed.files[0].name)
+
+
+def test_the_cover_says_how_the_kinds_of_question_in_the_exam_are_scored(exam):
+    def cover():
+        with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
+            return " ".join(doc[0].get_text().split())
+
+    words = booklet.WORDS["en"]
+    kind = booklet.items_of(exam, Module.around(exam.root))[0].type
+    text = cover()
+    assert words["scoring_how"] in text and words["score_free_text"] in text and "Labelling" not in text
+    if kind == "multiple":
+        assert words["score_multiple_all"] in text and "Single choice" not in text
+        exam.scoring = "partial"
+        assert words["score_multiple_partial"] in cover()
+    else:
+        assert words["score_single"] in text and "Multiple choice" not in text
