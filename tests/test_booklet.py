@@ -246,3 +246,23 @@ def test_a_long_answer_area_runs_on_to_the_next_page(exam):
         lines = [(page.number, d["rect"]) for page in doc for d in page.get_drawings()
                  if d["rect"].width > 300 and d["rect"].height < 2]
     assert len(lines) >= 40 and len({n for n, _ in lines}) == 2 and all(r.y1 <= bottom + 1 for _, r in lines)
+
+
+def test_the_letters_beside_the_options_can_be_left_out_where_nothing_needs_them(exam):
+    assert exam.letters
+    exam.hide_letters = True
+    exam.save()
+    exam = Exam.open(exam.root)
+    assert exam.hide_letters and not exam.letters
+    exam.shuffle = "options"
+    assert exam.letters  # the answer key names the options of each booklet by their letters
+    exam.shuffle, exam.answers = "none", "sheet"
+    assert exam.letters  # the boxes of an answer sheet stand under the letters
+    exam.answers = "inline"
+    item = booklet.items_of(exam, Module.around(exam.root))[0]
+    words, names = booklet.exam_words("en", [item]), {path: "figure" for path in item.figures}
+    with_letters = booklet._question(item, {**words, "letters": True}, names, True, False)
+    without = booklet._question(item, {**words, "letters": False}, names, True, False)
+    assert 'luma(45%), "a"' in with_letters and 'luma(45%)' not in without and "letter: 0mm" in without
+    printed = booklet.print_exam(exam, booklets=1)
+    _read_back(printed, printed.folder / printed.files[0].name)

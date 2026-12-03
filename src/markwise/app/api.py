@@ -433,6 +433,20 @@ class Api:
         return self._step(lifecycle.release, pool_path, qid)
 
     @_answer
+    def release_questions(self, items: list[dict]) -> dict:
+        """Release the drafts among [{pool, id}], for example every question the list shows; questions with errors
+        stay drafts and are named in `refused`."""
+        by_pool: dict[str, list[str]] = {}
+        for item in items:
+            by_pool.setdefault(str(item["pool"]), []).append(str(item["id"]))
+        released, refused = [], []
+        for pool_path, qids in by_pool.items():
+            done, kept = lifecycle.release_drafts(Pool.open(pool_path), qids)
+            released += [{"pool": pool_path, "id": qid} for qid in done]
+            refused += [{"pool": pool_path, "id": qid, "code": code} for qid, code in kept.items()]
+        return {"released": released, "refused": refused}
+
+    @_answer
     def withdraw_release(self, pool_path: str, qid: str) -> dict:
         return self._step(lifecycle.withdraw, pool_path, qid)
 
@@ -580,7 +594,7 @@ class Api:
                   if exam.frozen else None)
         people = participants.load(exam)
         return {**self._exam_entry(exam), "examiners": exam.examiners, "entries": entries,
-                "duration": exam.duration, "shuffle": exam.shuffle, "scoring": exam.scoring, "spares": exam.spares, "anonymous": exam.anonymous, "blueprint": blueprint,
+                "duration": exam.duration, "shuffle": exam.shuffle, "scoring": exam.scoring, "hide_letters": exam.hide_letters, "letters": exam.letters, "spares": exam.spares, "anonymous": exam.anonymous, "blueprint": blueprint,
                 "frozen": frozen, "participants": len(people),
                 "participants_file": str(participants.file_of(exam)) if people else "",
                 "findings": [f.to_dict() for f in exam.check(module)], "printed": booklet.printed_files(exam)}
@@ -631,6 +645,8 @@ class Api:
             exam.spares = max(0, int(fields["spares"] or 0))
         if "anonymous" in fields:
             exam.anonymous = bool(fields["anonymous"])
+        if "hide_letters" in fields:
+            exam.hide_letters = bool(fields["hide_letters"])
         if "blueprint" in fields:
             rows = []
             for row in fields["blueprint"]:

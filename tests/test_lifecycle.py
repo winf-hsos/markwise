@@ -199,3 +199,18 @@ def test_the_check_while_editing_a_variant_counts_empty_settings_as_inherited(po
     fields = {"type": None, "level": None, "time_seconds": None, "coverage": "", "misconception": ""}
     codes = {f["code"] for f in editing.check_fields(pool, variant.id, fields)}
     assert "field_missing" not in codes
+
+
+def test_releasing_the_drafts_a_list_shows_skips_others_and_keeps_those_with_errors(pool, monkeypatch):
+    monkeypatch.setenv("USERNAME", "examiner-a")
+    broken = pool.find("co-001")
+    broken.data["options"][1]["correct"] = True
+    broken.save()
+    items = [{"pool": str(pool.root), "id": qid} for qid in ("co-001", "co-002", "co-404")]
+    answer = Api().release_questions(items)["data"]
+    assert answer["released"] == [{"pool": str(pool.root), "id": "co-002"}]
+    assert {r["id"]: r["code"] for r in answer["refused"]} == {"co-001": "has_errors", "co-404": "missing"}
+    assert pool.find("co-001").status == "draft"
+    monkeypatch.setenv("USERNAME", "examiner-b")
+    assert Api().release_questions(items)["data"]["released"] == []  # released already: not touched again
+    assert list(pool.find("co-002").data["released_by"]) == ["examiner-a"]

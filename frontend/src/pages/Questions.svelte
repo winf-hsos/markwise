@@ -7,6 +7,7 @@
   import { TIME_BUCKETS, bucketLabel, timeBucket } from "../lib/time.js";
   import NewQuestionDialog from "../components/NewQuestionDialog.svelte";
   import { call } from "../lib/api.js";
+  import { ask } from "../lib/confirm.svelte.js";
   import { errorText, t } from "../lib/i18n.svelte.js";
   import { app, pending, showToast } from "../lib/state.svelte.js";
   import { recall, remember } from "../lib/viewstate.svelte.js";
@@ -138,6 +139,31 @@
         words.every((w) => q.search.includes(w)),
     ),
   );
+  // Releasing every draft the list shows at once, for example a pool taken over from another format; questions
+  // with errors stay drafts.
+  const drafts = $derived(shown.filter((q) => q.status === "draft"));
+  let releasing = $state(false);
+  async function releaseShown() {
+    const n = drafts.length;
+    if (!n || !(await ask({ title: t(n === 1 ? "q.releaseAllTitleOne" : "q.releaseAllTitle", { n }),
+      message: t("q.releaseAllMessage"), action: t("q.releaseAllAction") }))) return;
+    releasing = true;
+    try {
+      const result = await call("release_questions", drafts.map((q) => ({ pool: q.pool, id: q.id })));
+      const kept = result.refused.length;
+      showToast(kept ? t("q.releasedSome", { n: result.released.length, kept, ids: result.refused.map((r) => r.id).join(", ") })
+        : t("q.releasedAll", { n: result.released.length }));
+      await load();
+      if (detail && result.released.some((r) => r.pool === detail.pool && r.id === detail.id)) {
+        detail = await call("get_question", detail.pool, detail.id);
+      }
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      releasing = false;
+    }
+  }
+
   // Sorting: the order is kept per computer, so that the list opens the way it was left.
   const SORTS = {
     id: (a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }),
@@ -432,6 +458,10 @@
           class="link-btn" title={t("q.unfoldAll")} onclick={unfoldAll}>{t(hidden === 1 ? "q.foldedOne" : "q.folded", { n: hidden })}</button>{/if}</span>
         {#if filtered}
           <button class="icon-btn small-icon" title={t("q.reset")} aria-label={t("q.reset")} onclick={() => (filter = normalized({}))}><Icon name="filter-off" /></button>
+        {/if}
+        {#if drafts.length}
+          <button class="btn btn-small ghost" title={t("q.releaseAllHint")} disabled={releasing} onclick={releaseShown}>
+            <Icon name="check" />{t("q.releaseAll", { n: drafts.length })}</button>
         {/if}
         {#if withVariants.length}
           <button class="icon-btn small-icon" title={t(allFolded ? "q.unfoldAll" : "q.foldAll")} aria-label={t(allFolded ? "q.unfoldAll" : "q.foldAll")}

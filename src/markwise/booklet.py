@@ -303,12 +303,13 @@ def _preamble(lang: str) -> str:
         "})\n"
         # The options of a choice question: in two columns, read row by row, when every text fits on one line of a
         # half column; otherwise one below the other. `cells` holds per option its box, letter and text.
-        f"#let mwoptions(texts, cells) = layout(region => {{\n"
-        f"  let half = (region.width - {OPTION_GAP}mm) / 2 - {BOX + 1.5 + 5 + 3}mm\n"
+        # `letter` is the width of the letter column, 0mm when the exam leaves the letters out.
+        f"#let mwoptions(texts, cells, letter: 5mm) = layout(region => {{\n"
+        f"  let half = (region.width - {OPTION_GAP}mm) / 2 - {BOX + 1.5 + 3}mm - letter\n"
         "  let short = texts.all(t => measure(t).width <= half)\n"
-        f"  if short {{ grid(columns: ({BOX + 1.5}mm, 5mm, 1fr, {BOX + 1.5}mm, 5mm, 1fr), row-gutter: {OPTION_ROW_GAP}mm, "
+        f"  if short {{ grid(columns: ({BOX + 1.5}mm, letter, 1fr, {BOX + 1.5}mm, letter, 1fr), row-gutter: {OPTION_ROW_GAP}mm, "
         f"column-gutter: (1.5mm, 1.5mm, {OPTION_GAP}mm, 1.5mm, 1.5mm), ..cells.flatten()) }}\n"
-        f"  else {{ grid(columns: ({BOX + 1.5}mm, 5mm, 1fr), row-gutter: {OPTION_ROW_GAP}mm, column-gutter: 1.5mm, "
+        f"  else {{ grid(columns: ({BOX + 1.5}mm, letter, 1fr), row-gutter: {OPTION_ROW_GAP}mm, column-gutter: 1.5mm, "
         "..cells.flatten()) }\n"
         "})\n"
         # A labelling question's figure with its rows: a portrait figure stands left of the rows, so that the question
@@ -473,8 +474,10 @@ def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free
                     if boxes else "[]")
             text = f"[{markdown(option['text'])}]"
             texts.append(text)
-            cells.append(f"({mark}, text(fill: luma(45%), \"{option['id']}\"), {text})")
-        out.append(f"#mwoptions(({', '.join(texts)},), ({', '.join(cells)},))\n")
+            letter = f"text(fill: luma(45%), \"{option['id']}\")" if words.get("letters", True) else "[]"
+            cells.append(f"({mark}, {letter}, {text})")
+        width = "" if words.get("letters", True) else ", letter: 0mm"
+        out.append(f"#mwoptions(({', '.join(texts)},), ({', '.join(cells)},){width})\n")
     elif beside:
         # the figure and its rows decide in Typst whether they stand side by side, from the figure's shape
         out.append(f"#mwlabelled(\"{names[item.figures[0]]}\", {FIGURE_HEIGHT}mm, {figure_height(item):g}mm, "
@@ -847,6 +850,7 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
     items = items_of(exam, module)
     lang = exam.language if exam.language in WORDS else "de"
     words, files = exam_words(lang, items), FILES[lang]
+    words["letters"] = exam.letters
     folder = exam.root / files["folder"]
     code = exam_code(exam)
     plans = plan_booklets(exam, booklets)
@@ -932,6 +936,7 @@ def preview_exam(exam: Exam, module: Module | None = None, part: str = "booklet"
     items = items_of(exam, module, strict=False)  # a preview shows the exam also while it still has errors
     lang = exam.language if exam.language in WORDS else "de"
     words = exam_words(lang, items)
+    words["letters"] = exam.letters
     code = exam_code(exam)
     plans = [BookletPlan(1, 1, 0)]
     shown = {0: variant_items(items, variant_for(exam, items, 0))}

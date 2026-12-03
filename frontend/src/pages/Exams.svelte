@@ -946,6 +946,11 @@
             onchange={(e) => saveSetting("shuffle", e.currentTarget.value, e.currentTarget)}>
             {#each ["none", "groups", "individual", "options"] as mode}<option value={mode}>{t(`exams.shuffle.${mode}`)}</option>{/each}
           </select></label>
+        <label class="field" title={t("exams.lettersHint")}><span>{t("exams.letters")}</span>
+          <select class="select" value={current.letters ? "show" : "hide"} disabled={current.shuffle !== "none" || current.answers === "sheet"}
+            onchange={(e) => saveSetting("hide_letters", e.currentTarget.value === "hide")}>
+            <option value="show">{t("exams.letters.show")}</option><option value="hide">{t("exams.letters.hide")}</option>
+          </select></label>
         <label class="field" data-tour="exam-scoring"><span>{t("exams.scoring")}</span>
           <select class="select" value={current.scoring ?? "all"} disabled={locked} title={t(`exams.scoring.${current.scoring ?? "all"}Hint`)}
             onchange={(e) => saveSetting("scoring", e.currentTarget.value, e.currentTarget)}>

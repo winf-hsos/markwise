@@ -119,11 +119,19 @@ class Exam:
     spares: int = 0  # anonymous booklets printed in addition to the personalised ones
     anonymous: bool = False  # booklets without names even with a participant list; names come by the student number
     scoring: str = "all"  # fixed beforehand with the points, as § 5 (3) c AT asks for the weights
+    hide_letters: bool = False  # the letters a, b, c … beside the options left out, where nothing needs them
     frozen: Frozen | None = None
 
     @property
     def file(self) -> Path:
         return self.root / EXAM_FILE
+
+    @property
+    def letters(self) -> bool:
+        """Whether the booklet prints the letters a, b, c … beside the options. A shuffled exam needs them, because
+        the answer key names the options of each booklet by them, and so does an answer sheet, whose boxes stand in
+        a row under the letters; otherwise they can be left out."""
+        return not self.hide_letters or self.shuffle != "none" or self.answers == "sheet"
 
     @classmethod
     def open(cls, path: Path | str) -> "Exam":
@@ -154,6 +162,7 @@ class Exam:
             spares=int(raw.get("spares", 0)),
             anonymous=bool(raw.get("anonymous", False)),
             scoring=str(raw.get("scoring")) if raw.get("scoring") in SCORING_MODES else "all",
+            hide_letters=bool(raw.get("hide_letters", False)),
             frozen=_frozen(raw.get("frozen")),
         )
 
@@ -214,6 +223,7 @@ class Exam:
             "spares": self.spares,
             "anonymous": self.anonymous,
             "scoring": "" if self.scoring == "all" else self.scoring,
+            "hide_letters": self.hide_letters,
             "blueprint": [row.to_toml() for row in self.blueprint],
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in self.questions],
             "sections": [{k: v for k, v in (("id", s.id), ("title", s.title), ("note", s.note), ("before", s.before),

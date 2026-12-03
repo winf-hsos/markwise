@@ -56,6 +56,23 @@ def release(pool: Pool, qid: str, author: str | None = None) -> Question:
     return question
 
 
+def release_drafts(pool: Pool, qids: list[str], author: str | None = None) -> tuple[list[str], dict[str, str]]:
+    """Release those of the questions that are drafts, as `release` does one by one. Returns the released
+    identifiers and, for each draft that stays one, why (`has_errors`, or `missing` for an unknown identifier)."""
+    released, refused = [], {}
+    for qid in qids:
+        try:
+            if pool.find(qid).status != "draft":
+                continue
+            release(pool, qid, author)
+            released.append(qid)
+        except LifecycleError as exc:
+            refused[qid] = exc.code
+        except KeyError:
+            refused[qid] = "missing"
+    return released, refused
+
+
 def withdraw(pool: Pool, qid: str, author: str | None = None) -> Question:
     """Take back the examiner's own release; without any release left, the question is a draft again."""
     name = _author(author)
