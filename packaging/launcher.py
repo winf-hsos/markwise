@@ -4,9 +4,7 @@
 writes `selftest.txt` there, to check on another computer that the installed app can print and open its window,
 without opening it.
 
-Updating itself (src/markwise/updates.py) uses two more: `--install-zip <zip>` puts the release in the ZIP in place of
-this program, as "Update now" does after the download, and `--finish-update <program folder> --after <pid> --from
-<version>` is how the new program, started from `<folder>.neu`, takes the place of the old one.
+Updating itself uses two more, `--install-zip` and `--finish-update`; `markwise.updates.command` reads them.
 """
 
 import sys
@@ -58,25 +56,14 @@ def selftest(folder: Path) -> None:
         report.write_text("failed\n" + traceback.format_exc(), encoding="utf-8")
 
 
-def option(name: str) -> str:
-    return sys.argv[sys.argv.index(name) + 1]
-
-
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--selftest":
         selftest(Path(sys.argv[2]))
-    elif len(sys.argv) == 8 and sys.argv[1] == "--finish-update":
+    elif len(sys.argv) > 1 and sys.argv[1] in ("--install-zip", "--finish-update"):
         from markwise import updates
 
-        updates.finish(Path(sys.argv[2]), int(option("--after")), option("--from"))
-    elif len(sys.argv) == 3 and sys.argv[1] == "--install-zip":
-        from markwise import updates
-
-        try:
-            updates.install(Path(sys.argv[2]).resolve(), updates.program_folder())
-        except updates.UpdateError as exc:
-            updates.write_report({"from": "", "to": "", "ok": False, "error": str(exc)})
-            sys.exit(1)
+        code = updates.command(sys.argv)
+        sys.exit(2 if code is None else code)  # 2: the parameters did not fit; no window opens instead
     else:
         from markwise.app import run
 

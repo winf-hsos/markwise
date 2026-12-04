@@ -152,6 +152,16 @@ def test_only_a_version_that_passes_its_self_test_is_handed_over(tmp_path):
     assert caught.value.code == "update_selftest" and not started and not (tmp_path / "Markwise.neu").exists()
 
 
+def test_the_new_program_understands_what_the_old_one_starts_it_with(tmp_path, monkeypatch):
+    started, finished = [], []
+    updates.hand_over(tmp_path / "Markwise.neu", tmp_path / "Markwise", "0.6.0", pid=4711,
+                      start=lambda argv, **kw: started.append(argv))
+    monkeypatch.setattr(updates, "finish", lambda *args: finished.append(args))
+    assert updates.command(started[0]) == 0
+    assert finished == [(tmp_path / "Markwise", 4711, "0.6.0")]
+    assert updates.command(["Markwise.exe"]) is None and updates.command(["Markwise.exe", "--finish-update"]) is None
+
+
 def folders(tmp_path):
     program, new = tmp_path / "Markwise", tmp_path / "Markwise.neu"
     for folder, text in ((program, "old"), (new, "new")):

@@ -109,6 +109,11 @@ jobs:
           if ($process.ExitCode -ne 0) { Get-Content $report -ErrorAction SilentlyContinue; throw "--install-zip failed" }
           $deadline = (Get-Date).AddMinutes(5)
           while (-not (Test-Path $report) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (-not (Test-Path $report)) {
+            Get-ChildItem $place | ForEach-Object { $_.Name }
+            Get-Process Markwise -ErrorAction SilentlyContinue | Stop-Process -Force
+            throw "the new version left no report within 5 minutes"
+          }
           Get-Content $report
           $result = Get-Content $report | ConvertFrom-Json
           if (-not $result.ok) { throw "the update did not finish: $($result.error)" }

@@ -391,6 +391,30 @@ def finish(program: Path, after: int, previous: str, me: Path | None = None, sta
     return report
 
 
+def command(argv: list[str]) -> int | None:
+    """Carry out the update's own start parameters of Markwise.exe, as `hand_over` passes them; the exit code, or
+    None when `argv` holds none of them.
+
+    `--install-zip <zip>` puts the release in the ZIP in place of this program, as "Update now" does after the
+    download; `--finish-update <program folder> --after <pid> --from <version>` is how the new program, started from
+    `<folder>.neu`, takes the place of the old one."""
+    args = argv[1:]
+    if args[:1] == ["--finish-update"] and len(args) == 6 and args[2] == "--after" and args[4] == "--from":
+        finish(Path(args[1]), int(args[3]), args[5])
+        return 0
+    if args[:1] == ["--install-zip"] and len(args) == 2:
+        program = program_folder()
+        try:
+            if program is None:
+                raise UpdateError("update_repo", "--install-zip works in the built program only")
+            install(Path(args[1]).resolve(), program)
+        except UpdateError as exc:
+            write_report({"from": __version__, "to": "", "ok": False, "error": str(exc)})
+            return 1
+        return 0
+    return None
+
+
 def clean_up(program: Path | None = None, tries: int = 30) -> None:
     """Remove what an update left next to the program folder; the folder it came from may still be ending."""
     program = program or program_folder()
