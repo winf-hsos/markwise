@@ -87,6 +87,36 @@ jobs:
           Write-Output $report
           if (-not $report.StartsWith("ok")) { exit 1 }
 
+      # "Update now" without the download: a copy of the app puts the release in the ZIP in its place, as it does on
+      # a computer of a user (src/markwise/updates.py). The new version is not started afterwards, since there is
+      # nobody to close its window.
+      - name: One-click update, end to end
+        shell: pwsh
+        env:
+          MARKWISE_UPDATE_NO_START: "1"
+          MARKWISE_HOME: ${{ runner.temp }}\markwise-home
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "update-test"
+          New-Item -ItemType Directory $place | Out-Null
+          Copy-Item dist\Markwise (Join-Path $place "Markwise") -Recurse
+          Set-Content (Join-Path $place "Markwise\old.txt") "the version before"
+          $zip = (Resolve-Path "dist/Markwise-$($env:TAG.TrimStart('v')).zip").Path
+          $report = Join-Path $env:MARKWISE_HOME "update-report.json"
+          $start = [System.Diagnostics.ProcessStartInfo]::new((Join-Path $place "Markwise\Markwise.exe"), "--install-zip `"$zip`"")
+          $start.UseShellExecute = $false
+          $process = [System.Diagnostics.Process]::Start($start)
+          if (-not $process.WaitForExit(600000)) { $process.Kill(); throw "--install-zip took longer than 10 minutes" }
+          if ($process.ExitCode -ne 0) { Get-Content $report -ErrorAction SilentlyContinue; throw "--install-zip failed" }
+          $deadline = (Get-Date).AddMinutes(5)
+          while (-not (Test-Path $report) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          Get-Content $report
+          $result = Get-Content $report | ConvertFrom-Json
+          if (-not $result.ok) { throw "the update did not finish: $($result.error)" }
+          if (Test-Path (Join-Path $place "Markwise\old.txt")) { throw "the old version is still in place" }
+          if (Test-Path (Join-Path $place "Markwise.alt")) { throw "the old folder was not removed" }
+          if (-not (Test-Path (Join-Path $place "Markwise\Markwise.exe"))) { throw "no Markwise.exe after the update" }
+          Get-ChildItem $place | ForEach-Object { $_.Name }
+
       - name: Attach the ZIP to the release
         shell: pwsh
         env:

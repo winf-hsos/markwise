@@ -1,7 +1,7 @@
 // What the interface knows about the core: version, settings, opened modules and pools.
 
 import { call } from "./api.js";
-import { ui } from "./i18n.svelte.js";
+import { t, ui } from "./i18n.svelte.js";
 import { refreshAllQuestions } from "./questions.svelte.js";
 
 export const app = $state({
@@ -25,11 +25,22 @@ export async function load() {
     ui.lang = settings.language;
     app.error = null;
     loadLlm();
+    reportUpdate();
     if (settings.check_updates !== false) checkUpdate();
   } catch (err) {
     app.error = err.message;
   }
   app.loaded = true;
+}
+
+// How the update that ended in this start went, said once.
+async function reportUpdate() {
+  try {
+    const report = await call("update_report");
+    if (report) showToast(report.ok ? t("update.done", { version: report.to }) : t("update.failed", { version: report.from || app.info.version }), 8000);
+  } catch {
+    // nothing to say
+  }
 }
 
 // Whether GitHub has a newer Markwise; in the background at start, or at once from the settings.
@@ -79,9 +90,9 @@ export const pending = $state({ questionsFilter: null, newQuestion: null });
 export const toast = $state({ text: "", visible: false });
 let toastTimer = null;
 
-export function showToast(text) {
+export function showToast(text, ms = 2600) {
   toast.text = text;
   toast.visible = true;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toast.visible = false), 2600);
+  toastTimer = setTimeout(() => (toast.visible = false), ms);
 }

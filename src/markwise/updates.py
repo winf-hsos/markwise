@@ -4,19 +4,38 @@ Markwise asks the public GitHub API for the releases of its repository. The requ
 person or their exams, only what every web request carries (the address of the computer) and a User-Agent naming
 Markwise and its version. Pre-releases count, since Markwise is published as one for now; drafts do not.
 
-Markwise does not replace itself: a running program cannot overwrite its own files without a helper script, and
-such a script writing into program files is what endpoint protection quarantines. `download` saves the ZIP of the
-release into the Downloads folder and writes next to it a text file with the steps, with the folders of this
-computer filled in, so that the steps are at hand after Markwise is closed.
+Replacing itself ("Update now") works without a helper script, since a script writing into program files is what
+endpoint protection quarantines; only Markwise.exe is ever started, and Python does the rest:
+
+1. `fetch` saves the ZIP into the temporary folder and checks its size and, where GitHub gives one, its SHA-256.
+2. `stage` unpacks it next to the program folder, as `<folder>.neu`; nothing of the running program is touched.
+   Unpacked by Python, the files carry no mark of the web, so Windows asks nothing when they start.
+3. `check_staged` runs the new Markwise.exe with `--selftest`; a version that cannot print or open its window
+   never takes the place of one that can.
+4. `hand_over` starts the new Markwise.exe with `--finish-update`, and the running Markwise closes.
+5. `finish`, in the new program, waits until the old one has ended, renames the program folder to `<folder>.alt`,
+   copies itself into the program folder (its own folder it cannot rename while it runs), deletes `<folder>.alt`
+   and starts the program again. If anything fails, the old folder is put back and started.
+6. At the next start `clean_up` removes `<folder>.neu`, and `take_report` tells the interface how it went.
+
+The folder keeps its name and place, so a Markwise pinned to the taskbar starts the new version. Settings, pools and
+exams are not in the program folder and are not touched. Where the folder cannot be written to, `download` still
+saves the ZIP into the Downloads folder with a text file of the steps to do it by hand.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import time
 import urllib.request
+import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
@@ -49,6 +68,8 @@ class Release:
     asset: str  # the file name of the ZIP
     asset_url: str
     size: int
+    digest: str = ""  # "sha256:<hex>" where GitHub gives one
+
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -81,7 +102,7 @@ def latest(releases: list[dict]) -> Release | None:
         release = Release(".".join(map(str, version)), raw.get("tag_name", ""), raw.get("name") or raw.get("tag_name", ""),
                           raw.get("body") or "", raw.get("html_url") or RELEASE_PAGES, raw.get("published_at") or "",
                           bool(raw.get("prerelease")), asset["name"], asset["browser_download_url"],
-                          int(asset.get("size") or 0))
+                          int(asset.get("size") or 0), str(asset.get("digest") or ""))
         if best is None or version > best[0]:
             best = (version, release)
     return best[1] if best else None
@@ -162,6 +183,225 @@ def download(release: dict, folder: Path | None = None, progress: Callable[[int,
             raise
     steps_file(release, target, lang).write_text(steps(release, target, lang), encoding="utf-8-sig")
     return target
+
+
+# --- replacing the program folder (see the module's docstring) --------------------------------------------------------
+
+EXE = "Markwise.exe"
+REPORT = "update-report.json"
+SELFTEST_TIMEOUT = 300  # seconds; typesetting the test exam takes well under a minute
+WAIT_TIMEOUT = 120  # seconds the new program waits for the old one to end
+
+
+def staged_folder(program: Path) -> Path:
+    return program.with_name(program.name + ".neu")
+
+
+def old_folder(program: Path) -> Path:
+    return program.with_name(program.name + ".alt")
+
+
+def fetch(release: dict, progress: Callable[[int, int], None] | None = None,
+          opener: Callable = urllib.request.urlopen, folder: Path | None = None) -> Path:
+    """Save the release's ZIP into the temporary folder, checked against its size and SHA-256."""
+    folder = folder or Path(tempfile.gettempdir()) / "Markwise-update"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / release["asset"]
+    size = int(release.get("size") or 0)
+    part = target.with_name(target.name + ".part")
+    try:
+        with opener(_request(release["asset_url"]), timeout=TIMEOUT) as response, open(part, "wb") as out:
+            total = int(response.headers.get("Content-Length") or size or 0)
+            done = 0
+            while chunk := response.read(CHUNK):
+                out.write(chunk)
+                done += len(chunk)
+                if progress:
+                    progress(done, total)
+        if size and part.stat().st_size != size:
+            raise UpdateError("update_incomplete", f"{part.name} has {part.stat().st_size} bytes, not {size}")
+        digest = str(release.get("digest") or "")
+        if digest.startswith("sha256:") and _sha256(part) != digest.split(":", 1)[1].lower():
+            raise UpdateError("update_incomplete", f"{part.name} does not match its SHA-256 on GitHub")
+        os.replace(part, target)
+    except OSError as exc:
+        part.unlink(missing_ok=True)
+        raise UpdateError("update_download", f"downloading {release['asset']} failed: {exc}") from None
+    except UpdateError:
+        part.unlink(missing_ok=True)
+        raise
+    return target
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        while chunk := source.read(CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def stage(zip_path: Path, program: Path) -> Path:
+    """Unpack the ZIP of a release next to the program folder, as `<folder>.neu` with Markwise.exe at its top."""
+    staged = staged_folder(program)
+    unpacked = program.with_name(program.name + ".neu-entpacken")
+    try:
+        for folder in (staged, unpacked):
+            if folder.exists():
+                shutil.rmtree(folder)
+        with zipfile.ZipFile(zip_path) as archive:  # extractall keeps every name inside `unpacked`
+            archive.extractall(unpacked)
+        top = next((p.parent for p in sorted(unpacked.rglob(EXE), key=lambda p: len(p.parts))), None)
+        if top is None:
+            raise UpdateError("update_broken", f"{zip_path.name} holds no {EXE}")
+        os.replace(top, staged)
+    except (OSError, zipfile.BadZipFile) as exc:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise UpdateError("update_place", f"unpacking next to {program} failed: {exc}", folder=program.parent) from None
+    finally:
+        shutil.rmtree(unpacked, ignore_errors=True)
+    return staged
+
+
+def check_staged(staged: Path, run: Callable = subprocess.run) -> str:
+    """Run the new program's self-test; its first line, which starts with "ok". Raises when it does not."""
+    with tempfile.TemporaryDirectory(prefix="markwise-selftest-") as folder:
+        try:
+            run([str(staged / EXE), "--selftest", folder], timeout=SELFTEST_TIMEOUT, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            report = (Path(folder) / "selftest.txt").read_text(encoding="utf-8")
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise UpdateError("update_selftest", f"the self-test of the new version did not run: {exc}") from None
+    if not report.startswith("ok"):
+        raise UpdateError("update_selftest", "the self-test of the new version failed:\n" + report[:2000])
+    return report.splitlines()[0]
+
+
+def hand_over(staged: Path, program: Path, current: str = __version__, pid: int | None = None,
+              start: Callable = subprocess.Popen) -> None:
+    """Start the new program to put itself in place of `program` once this process (`pid`) has ended."""
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    start([str(staged / EXE), "--finish-update", str(program), "--after", str(pid or os.getpid()), "--from", current],
+          cwd=str(staged.parent), creationflags=flags, close_fds=True)
+
+
+def install(zip_path: Path, program: Path, current: str = __version__, pid: int | None = None,
+            phase: Callable[[str], None] | None = None, run: Callable = subprocess.run,
+            start: Callable = subprocess.Popen) -> Path:
+    """Unpack, test and hand over: everything the running program does. It should end right afterwards."""
+    (phase or (lambda name: None))("unpack")
+    staged = stage(zip_path, program)
+    (phase or (lambda name: None))("check")
+    try:
+        check_staged(staged, run)
+    except UpdateError:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise
+    (phase or (lambda name: None))("restart")
+    hand_over(staged, program, current, pid, start)
+    return staged
+
+
+def _wait_for_end(pid: int, timeout: float) -> bool:
+    """Whether the process `pid` has ended within `timeout` seconds."""
+    if sys.platform == "win32":
+        import ctypes
+        synchronize = 0x00100000
+        handle = ctypes.windll.kernel32.OpenProcess(synchronize, False, pid)
+        if not handle:
+            return True  # gone already
+        try:
+            return ctypes.windll.kernel32.WaitForSingleObject(handle, int(timeout * 1000)) == 0
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def _retry(action: Callable[[], object], tries: int = 20, pause: float = 0.5) -> None:
+    """Virus scanners and the search index hold files open for a moment after a program ends."""
+    for attempt in range(tries):
+        try:
+            action()
+            return
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(pause)
+
+
+def write_report(report: dict, home: Path | None = None) -> None:
+    from .settings import app_dir
+    folder = home or app_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / REPORT).write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+
+
+def take_report(home: Path | None = None) -> dict | None:
+    """How the last update went, once: {from, to, ok, error}; None when there was none."""
+    from .settings import app_dir
+    path = (home or app_dir()) / REPORT
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    path.unlink(missing_ok=True)
+    return report
+
+
+def finish(program: Path, after: int, previous: str, me: Path | None = None, start: Callable | None = None,
+           home: Path | None = None, wait: float = WAIT_TIMEOUT) -> dict:
+    """Put this program (the folder `me`, normally `<program>.neu`) in place of `program` once the process `after`
+    has ended, and start it; on failure put the old folder back and start that. Returns the report it leaves."""
+    me = me or Path(sys.executable).resolve().parent
+    old = old_folder(program)
+    start = start or (lambda exe: subprocess.Popen([str(exe)], cwd=str(exe.parent), close_fds=True,
+                                                   creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)))
+    report = {"from": previous, "to": __version__, "ok": False, "error": ""}
+    moved = False
+    try:
+        if not _wait_for_end(after, wait):
+            raise UpdateError("update_busy", f"Markwise {previous} did not end within {wait:.0f} seconds")
+        if old.exists():
+            _retry(lambda: shutil.rmtree(old))
+        _retry(lambda: os.rename(program, old))
+        moved = True
+        shutil.copytree(me, program)
+        report["ok"] = True
+    except (OSError, UpdateError) as exc:
+        report["error"] = str(exc)
+        if moved:
+            shutil.rmtree(program, ignore_errors=True)
+            try:
+                _retry(lambda: os.rename(old, program))
+            except OSError as again:
+                report["error"] += f"; putting {old.name} back failed as well: {again}"
+    if report["ok"]:
+        shutil.rmtree(old, ignore_errors=True)
+    write_report(report, home)
+    # Started again only when the old program has ended: with it still running, a second window would only confuse.
+    if moved and (program / EXE).exists() and not os.environ.get("MARKWISE_UPDATE_NO_START"):
+        start(program / EXE)
+    return report
+
+
+def clean_up(program: Path | None = None, tries: int = 30) -> None:
+    """Remove what an update left next to the program folder; the folder it came from may still be ending."""
+    program = program or program_folder()
+    if program is None:
+        return
+    for folder in (staged_folder(program), old_folder(program)):
+        if folder.exists():
+            try:
+                _retry(lambda folder=folder: shutil.rmtree(folder), tries=tries, pause=1.0)
+            except OSError:
+                pass  # the next start tries again
 
 
 def steps_file(release: dict, zip_path: Path, lang: str = "de") -> Path:

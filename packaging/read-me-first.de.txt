@@ -8,6 +8,9 @@ Neu installieren
    Programmdateien synchronisieren würde. Nicht direkt aus dem ZIP starten, weil
    Markwise.exe den Ordner _internal daneben braucht.
 
+   Tipp vor dem Entpacken: Rechtsklick auf die ZIP, "Eigenschaften", unten bei "Sicherheit"
+   das Häkchen "Zulassen" setzen und "OK". Dann fragt Windows beim Start nicht nach.
+
 2. Markwise.exe doppelklicken. Weil das Programm nicht signiert ist, kann Windows beim
    ersten Start "Der Computer wurde durch Windows geschützt" melden: auf "Weitere
    Informationen" und dann "Trotzdem ausführen" klicken.
@@ -24,8 +27,9 @@ Eine ältere Fassung ersetzen
 4. Markwise.exe starten; ein angeheftetes Markwise startet die neue Fassung von selbst.
 5. Läuft alles, den alten Ordner löschen.
 
-Ab Version 0.2.0 meldet Markwise neue Fassungen beim Start und zeigt diese Schritte mit
-den Ordnern des eigenen Rechners.
+Ab Version 0.2.0 meldet Markwise neue Fassungen beim Start. Ab Version 0.6.0 genügt dann
+ein Klick auf "Jetzt aktualisieren": Markwise lädt die neue Fassung, prüft sie und startet
+neu. Die Schritte oben braucht es nur noch, wenn das einmal nicht klappt.
 
 Markwise braucht kein Python und keine Administratorrechte. Die Einstellungen liegen in
 %APPDATA%\Markwise, Fragenpools, Module und Klausuren dort, wo man sie angelegt hat; beim

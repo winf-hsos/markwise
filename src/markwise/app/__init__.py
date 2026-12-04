@@ -56,7 +56,15 @@ def run(dev: bool = False, debug: bool = False) -> None:
     storage = user_settings.app_dir() / "webview"
     storage.mkdir(parents=True, exist_ok=True)
     drop_page_cache(storage)
+    import threading
+    from .. import updates
+    threading.Thread(target=updates.clean_up, daemon=True).start()  # what the last update left next to the folder
     webview.start(debug=debug, private_mode=False, storage_path=str(storage), icon=str(ICON))
+    if api._restarting:
+        # The new version waits for this process to end; a thread still running (a preview, a scan) must not
+        # keep it waiting.
+        import os
+        os._exit(0)
 
 
 def start_menu_folder() -> Path:

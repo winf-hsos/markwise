@@ -68,7 +68,16 @@ In PowerShell the activation script is `.venv\Scripts\Activate.ps1`; if the exec
 
 ### New versions
 
-At start, Markwise asks GitHub whether a newer release has been published and, if so, shows **Version … available** above **Settings** in the side menu. The button opens what is new and the steps to update. Markwise does not replace itself, because a running program cannot overwrite its own files, and a helper script writing into the program folder is exactly what endpoint protection software quarantines. Instead, **Download** saves `Markwise-<version>.zip` into your Downloads folder, writes a text file `Markwise <version> - so aktualisieren.txt` (or `… - how to update.txt`) with the same steps next to it, and shows both in Explorer, so the steps are at hand once Markwise is closed:
+At start, Markwise asks GitHub whether a newer release has been published and, if so, shows **Version … available** above **Settings** in the side menu. The button opens what is new, and **Update now** does the rest in about a minute (from version 0.6.0 on; an older version is updated by hand once more):
+
+1. Markwise downloads `Markwise-<version>.zip` into the temporary folder and checks its size and the SHA-256 checksum GitHub gives for it.
+2. It unpacks the ZIP next to the program folder, as `Markwise.neu`, without touching the running program. Unpacked by Markwise rather than by a browser, the files carry no mark of the web, so Windows asks nothing when they start.
+3. It runs the new `Markwise.exe --selftest`, which typesets an invented exam and loads what the window needs. A version that fails it never replaces one that works.
+4. It starts the new `Markwise.exe` and closes. The new program waits until the old one has ended, renames the program folder to `Markwise.alt`, copies itself into the program folder (its own folder it cannot rename while it runs), deletes `Markwise.alt` and starts again from the program folder, which removes `Markwise.neu` and says which version is now running. If any of this fails, the old folder is put back and started, and Markwise says that the update did not work.
+
+Markwise starts no script for this, neither PowerShell nor a batch file: a helper script writing into the program folder is exactly what endpoint protection software quarantines. The folder keeps its name and place, so a Markwise pinned to the taskbar starts the new version. `Markwise.exe --install-zip <zip>` does steps 2 to 4 with a ZIP already at hand; the release build uses it to test the update end to end.
+
+Where nothing can be created next to the program folder, the update stops before it changes anything and the dialog offers to update by hand under **Update by hand instead**: **Download** saves the ZIP into your Downloads folder, writes a text file `Markwise <version> - so aktualisieren.txt` (or `… - how to update.txt`) with the same steps next to it, and shows both in Explorer, so the steps are at hand once Markwise is closed:
 
 1. Close Markwise.
 2. Rename the current program folder, for example `Markwise` to `Markwise alt` (right-click, **Rename**).
@@ -76,7 +85,7 @@ At start, Markwise asks GitHub whether a newer release has been published and, i
 4. Start `Markwise.exe` in the new folder. A Markwise pinned to the taskbar or in the Start menu starts the new version, since the folder has the same name. If Windows says *Windows protected your PC*, click **More info** and then **Run anyway**.
 5. When everything works, delete the renamed old folder.
 
-The dialog and the text file fill in the folders of your computer. Settings, question pools, modules and exams are not touched: they live in `%APPDATA%\Markwise` and in the folders where you created them, not in the program folder. **Settings** shows the result of the last check under **New versions**, checks again on request and can switch the check at start off. When Markwise runs from the repository, it shows the new version too but offers no download; update with `git pull` and `pip install -e .` there.
+The dialog and the text file fill in the folders of your computer. Settings, question pools, modules and exams are not touched: they live in `%APPDATA%\Markwise` and in the folders where you created them, not in the program folder. **Settings** shows the result of the last check under **New versions**, checks again on request and can switch the check at start off. When Markwise runs from the repository, it shows the new version too but offers neither update nor download; update with `git pull` and `pip install -e .` there.
 
 ## Opening the app
 

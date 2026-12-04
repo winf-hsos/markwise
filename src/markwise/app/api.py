@@ -118,7 +118,8 @@ class Api:
         self._scan_progress = None  # while scans are read: which file and page
         self._update = None  # the last answer from GitHub about newer releases, and when it came
         self._update_at = 0.0
-        self._update_progress = None  # while a release is downloaded: bytes done and in all
+        self._update_progress = None  # while a release is downloaded or put in place: phase, bytes done and in all
+        self._restarting = False  # the new version has been handed over; the window closes and the process ends
 
     # --- basics ----------------------------------------------------------------------
 
@@ -949,6 +950,40 @@ class Api:
             import subprocess
             subprocess.Popen(f'explorer /select,"{path}"')  # noqa: S602,S607 (shows the file Markwise just saved)
         return {"zip": str(path), "steps": str(updates.steps_file(release, path, lang))}
+
+    @_answer
+    def install_update(self) -> dict:
+        """Download the newest release, test it and hand over to it; the window closes a moment later and the new
+        version opens. `update_progress` gives the phase meanwhile (download, unpack, check, restart)."""
+        from .. import updates
+        release = (self._update or {}).get("latest")
+        if not release or not self._update.get("newer"):
+            raise Refusal("update_none", "there is no newer release to install")
+        program = updates.program_folder()
+        if program is None:
+            raise Refusal("update_repo", "Markwise runs from the repository; update it with git pull")
+        self._update_progress = {"phase": "download", "done": 0, "total": int(release.get("size") or 0)}
+        try:
+            path = updates.fetch(release, progress=lambda done, total: self._update_progress.update(
+                done=done, total=total))
+            try:
+                updates.install(path, program, phase=lambda name: self._update_progress.update(phase=name))
+            finally:
+                path.unlink(missing_ok=True)
+        except updates.UpdateError as exc:
+            self._update_progress = None
+            raise Refusal(exc.code, str(exc), **exc.params) from None
+        self._restarting = True
+        if self._window is not None:
+            import threading
+            threading.Timer(1.0, self._window.destroy).start()  # after this answer has reached the window
+        return {"version": release["version"]}
+
+    @_answer
+    def update_report(self) -> dict | None:
+        """How the last update went, once after it: {from, to, ok, error}."""
+        from .. import updates
+        return updates.take_report()
 
     @_answer
     def update_progress(self) -> dict | None:

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -85,3 +90,109 @@ def test_the_interface_checks_and_refuses_to_download_without_a_release(monkeypa
     answer = api.check_update()["data"]
     assert answer["newer"] is False and answer["program_folder"] == ""  # run from the repository
     assert api.download_update()["code"] == "update_none"
+
+
+# --- replacing the program folder ---------------------------------------------------------------------------------
+
+
+
+def release_zip(path, files):
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, text in files.items():
+            archive.writestr(name, text)
+    return path
+
+
+def test_fetch_checks_the_sha256_that_github_gives(tmp_path):
+    body = b"PK" + b"x" * 10
+    latest = updates.check("0.1.0", fetch=lambda: [release("v0.2.0")])["latest"]
+    opener = lambda request, timeout: Answer(body)  # noqa: E731
+    latest["digest"] = "sha256:" + hashlib.sha256(body).hexdigest()
+    assert updates.fetch(latest, opener=opener, folder=tmp_path).read_bytes() == body
+    latest["digest"] = "sha256:" + "0" * 64
+    with pytest.raises(updates.UpdateError) as caught:
+        updates.fetch(latest, opener=opener, folder=tmp_path / "again")
+    assert caught.value.code == "update_incomplete" and not list((tmp_path / "again").iterdir())
+
+
+def test_the_release_is_unpacked_next_to_the_program_folder(tmp_path):
+    program = tmp_path / "Markwise"
+    program.mkdir()
+    (tmp_path / "Markwise.neu").mkdir()
+    (tmp_path / "Markwise.neu" / "stale.txt").write_text("from an update that broke off")
+    archive = release_zip(tmp_path / "r.zip", {"Markwise/Markwise.exe": "new", "Markwise/_internal/lib.dll": "x"})
+    staged = updates.stage(archive, program)
+    assert staged == tmp_path / "Markwise.neu" and (staged / "Markwise.exe").read_text() == "new"
+    assert (staged / "_internal" / "lib.dll").exists() and not (staged / "stale.txt").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["Markwise", "Markwise.neu", "r.zip"]
+    with pytest.raises(updates.UpdateError) as caught:
+        updates.stage(release_zip(tmp_path / "empty.zip", {"read-me.txt": "no program"}), program)
+    assert caught.value.code == "update_broken" and not (tmp_path / "Markwise.neu").exists()
+
+
+def fake_selftest(answer):
+    def run(argv, **kwargs):
+        (Path(argv[2]) / "selftest.txt").write_text(answer, encoding="utf-8")
+    return run
+
+
+def test_only_a_version_that_passes_its_self_test_is_handed_over(tmp_path):
+    program = tmp_path / "Markwise"
+    program.mkdir()
+    archive = release_zip(tmp_path / "r.zip", {"Markwise/Markwise.exe": "new"})
+    started, phases = [], []
+    updates.install(archive, program, "0.6.0", pid=4711, phase=phases.append,
+                    run=fake_selftest("ok markwise 0.6.1: 2 booklets\n"), start=lambda argv, **kw: started.append(argv))
+    assert phases == ["unpack", "check", "restart"]
+    assert started == [[str(tmp_path / "Markwise.neu" / "Markwise.exe"), "--finish-update", str(program),
+                        "--after", "4711", "--from", "0.6.0"]]
+    started.clear()
+    with pytest.raises(updates.UpdateError) as caught:
+        updates.install(archive, program, run=fake_selftest("failed\nTraceback …"), start=lambda argv, **kw: started.append(argv))
+    assert caught.value.code == "update_selftest" and not started and not (tmp_path / "Markwise.neu").exists()
+
+
+def folders(tmp_path):
+    program, new = tmp_path / "Markwise", tmp_path / "Markwise.neu"
+    for folder, text in ((program, "old"), (new, "new")):
+        (folder / "_internal").mkdir(parents=True)
+        (folder / "Markwise.exe").write_text(text)
+        (folder / f"{text}.txt").write_text(text)
+    return program, new
+
+
+def test_the_new_version_takes_the_place_of_the_old_once_it_has_ended(tmp_path):
+    program, new = folders(tmp_path)
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])  # still running at first
+    started = []
+    report = updates.finish(program, old.pid, "0.6.0", me=new, start=started.append, home=tmp_path / "home")
+    assert old.poll() is not None and report["ok"] and report["from"] == "0.6.0"
+    assert (program / "new.txt").exists() and not (program / "old.txt").exists()
+    assert not (tmp_path / "Markwise.alt").exists() and started == [program / "Markwise.exe"]
+    assert updates.take_report(tmp_path / "home")["ok"] and updates.take_report(tmp_path / "home") is None
+    updates.clean_up(program, tries=1)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["Markwise", "home"]
+
+
+def test_a_failed_copy_puts_the_old_version_back_and_starts_it(tmp_path):
+    program, new = folders(tmp_path)
+    started = []
+    report = updates.finish(program, 2**31 - 1, "0.6.0", me=tmp_path / "missing", start=started.append,
+                            home=tmp_path / "home")
+    assert not report["ok"] and report["error"]
+    assert (program / "old.txt").exists() and not (tmp_path / "Markwise.alt").exists()
+    assert started == [program / "Markwise.exe"]
+
+
+def test_an_old_version_that_does_not_end_is_left_alone(tmp_path):
+    program, new = folders(tmp_path)
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    started = []
+    try:
+        report = updates.finish(program, old.pid, "0.6.0", me=new, start=started.append, home=tmp_path / "home",
+                                wait=0.3)
+    finally:
+        old.kill()
+        old.wait()
+    assert not report["ok"] and "did not end" in report["error"]
+    assert (program / "old.txt").exists() and not started

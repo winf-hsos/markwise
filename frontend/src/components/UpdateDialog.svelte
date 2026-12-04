@@ -5,13 +5,15 @@
   import { errorText, t } from "../lib/i18n.svelte.js";
   import { app, showToast } from "../lib/state.svelte.js";
 
-  // A newer release of Markwise: what is new, and how to put it in place of the program folder. Markwise does not
-  // replace itself; "Download" saves the ZIP and a text file with the same steps into the Downloads folder, so that
-  // the steps are at hand once Markwise is closed. When Markwise runs from the repository there is no program
-  // folder, and the dialog says to update with git instead.
+  // A newer release of Markwise: what is new, and "Update now", which downloads it, tests it and hands over to it,
+  // so that the window closes and the new version opens (src/markwise/updates.py). The steps to do it by hand stay
+  // folded below, for a program folder that cannot be written to; "Download" saves the ZIP and a text file with the
+  // steps into the Downloads folder. When Markwise runs from the repository there is no program folder, and the
+  // dialog says to update with git instead.
 
   let busy = $state(false);
-  let progress = $state(null);
+  let progress = $state(null); // { phase, done, total }
+  let restarting = $state(false);
   let saved = $state(null);
   let error = $state("");
 
@@ -20,6 +22,8 @@
   const place = $derived(program.replace(/[\\/][^\\/]+$/, ""));
   const old = $derived(`${program.split(/[\\/]/).pop()} ${t("update.oldSuffix")}`);
   const mb = (bytes) => Math.round((bytes || 0) / 1048576).toLocaleString();
+  const share = $derived(progress?.phase === "download" && progress.total ? (100 * progress.done) / progress.total
+    : progress ? 100 : 0);
 
   $effect(() => {
     if (app.updateOpen) {
@@ -28,10 +32,10 @@
     }
   });
 
-  async function fetchIt() {
+  async function withProgress(work, start) {
     busy = true;
     error = "";
-    progress = { done: 0, total: latest?.size ?? 0 };
+    progress = start;
     const timer = setInterval(async () => {
       try {
         progress = (await call("update_progress")) ?? progress;
@@ -40,28 +44,54 @@
       }
     }, 500);
     try {
-      saved = await call("download_update");
+      return await work();
     } catch (err) {
       error = errorText(err);
+      return null;
     } finally {
       clearInterval(timer);
       busy = false;
-      progress = null;
+      if (!restarting) progress = null;
     }
+  }
+
+  async function install() {
+    await withProgress(async () => {
+      await call("install_update");
+      restarting = true;
+      progress = { phase: "restart", done: 0, total: 0 };
+    }, { phase: "download", done: 0, total: latest?.size ?? 0 });
+  }
+
+  async function fetchIt() {
+    const result = await withProgress(() => call("download_update"), { phase: "download", done: 0, total: latest?.size ?? 0 });
+    if (result) saved = result;
   }
 
   const releasePage = () => call("open_release_page").catch((err) => showToast(errorText(err)));
 </script>
 
 <Dialog bind:open={app.updateOpen} title={t("update.title", { version: latest?.version ?? "" })}
-  lead={t("update.lead", { current: app.update?.current ?? "" })} wide>
+  lead={t(program ? "update.lead" : "update.leadRepo", { current: app.update?.current ?? "" })} wide>
   <div class="update">
     {#if latest?.notes}
       <div class="field"><span>{t("update.notes")}</span><div class="update-notes">{latest.notes}</div></div>
     {/if}
+    {#if !program}
+      <p class="hint">{t("update.repo")}</p>
+    {/if}
+    {#if progress}
+      <div class="update-progress" role="status">
+        <span class="bar"><span class:pulse={progress.phase !== "download"} style:width={`${share}%`}></span></span>
+        <span>{t(`update.phase.${progress.phase}`, { done: mb(progress.done), total: mb(progress.total) })}</span>
+      </div>
+    {/if}
+    {#if error}
+      <p class="form-error" role="alert">{error}</p>
+    {/if}
     {#if program}
-      <div class="field">
-        <span>{t("update.how")}</span>
+      <details class="more" open={Boolean(error) || Boolean(saved)}>
+        <summary>{t("update.byHand")}</summary>
         <ol class="update-steps">
           <li>{t("update.step1", { file: latest?.asset ?? "", size: mb(latest?.size) })}</li>
           <li>{t("update.step2")}</li>
@@ -70,31 +100,23 @@
           <li>{t("update.step5")}</li>
           <li>{t("update.step6")}</li>
         </ol>
-        <p class="hint">{t("update.keep")}</p>
-      </div>
-    {:else}
-      <p class="hint">{t("update.repo")}</p>
+        {#if saved}
+          <div class="update-saved" role="status"><Icon name="check" />
+            <div><b>{t("update.saved")}</b><code>{saved.zip}</code><span>{t("update.savedSteps")}</span><code>{saved.steps}</code></div>
+          </div>
+        {/if}
+        <div><button class="btn ghost" type="button" disabled={busy || restarting || !latest} onclick={fetchIt}>
+          <Icon name="download" />{t(saved ? "update.again" : "update.download")}</button></div>
+      </details>
     {/if}
-    {#if progress}
-      <div class="update-progress" role="status">
-        <span class="bar"><span style:width={`${progress.total ? (100 * progress.done) / progress.total : 0}%`}></span></span>
-        <span>{t("update.progress", { done: mb(progress.done), total: mb(progress.total) })}</span>
-      </div>
-    {/if}
-    {#if saved}
-      <div class="update-saved" role="status"><Icon name="check" />
-        <div><b>{t("update.saved")}</b><code>{saved.zip}</code><span>{t("update.savedSteps")}</span><code>{saved.steps}</code></div>
-      </div>
-    {/if}
-    {#if error}<p class="form-error" role="alert">{error}</p>{/if}
   </div>
   {#snippet footer()}
     <button class="btn ghost" type="button" onclick={releasePage}>{t("update.page")}</button>
     <span class="spacer"></span>
-    <button class="btn ghost" type="button" onclick={() => (app.updateOpen = false)}>{t("dialog.close")}</button>
+    <button class="btn ghost" type="button" disabled={restarting} onclick={() => (app.updateOpen = false)}>{t("dialog.close")}</button>
     {#if program}
-      <button class="btn primary" type="button" disabled={busy || !latest} onclick={fetchIt}>
-        <Icon name="download" />{t(saved ? "update.again" : "update.download")}</button>
+      <button class="btn primary" type="button" disabled={busy || restarting || !latest} onclick={install}>
+        <Icon name="refresh" />{t("update.now")}</button>
     {/if}
   {/snippet}
 </Dialog>
