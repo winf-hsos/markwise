@@ -13,9 +13,11 @@ endpoint protection quarantines; only Markwise.exe is ever started, and Python d
 3. `check_staged` runs the new Markwise.exe with `--selftest`; a version that cannot print or open its window
    never takes the place of one that can.
 4. `hand_over` starts the new Markwise.exe with `--finish-update`, and the running Markwise closes.
-5. `finish`, in the new program, waits until the old one has ended, renames the program folder to `<folder>.alt`,
-   copies itself into the program folder (its own folder it cannot rename while it runs), deletes `<folder>.alt`
-   and starts the program again. If anything fails, the old folder is put back and started.
+5. `finish`, in the new program, waits until the old one has ended, moves the contents of the program folder to
+   `<folder>.alt`, copies itself into the program folder (its own folder it cannot rename while it runs), deletes
+   `<folder>.alt` and starts the program again. If anything fails, the old contents are put back and started. The
+   program folder itself is never renamed, since Windows refuses that while a console or another program has it as
+   its working folder.
 6. At the next start `clean_up` removes `<folder>.neu`, and `take_report` tells the interface how it went.
 
 The folder keeps its name and place, so a Markwise pinned to the taskbar starts the new version. Settings, pools and
@@ -357,36 +359,49 @@ def take_report(home: Path | None = None) -> dict | None:
 
 def finish(program: Path, after: int, previous: str, me: Path | None = None, start: Callable | None = None,
            home: Path | None = None, wait: float = WAIT_TIMEOUT) -> dict:
-    """Put this program (the folder `me`, normally `<program>.neu`) in place of `program` once the process `after`
-    has ended, and start it; on failure put the old folder back and start that. Returns the report it leaves."""
+    """Put this program (the folder `me`, normally `<program>.neu`) in place of the contents of `program` once the
+    process `after` has ended, and start it; on failure put the old contents back and start them. Returns the report
+    it leaves.
+
+    The folder itself stays where it is and is never renamed: Windows refuses that while any program has it as its
+    working folder, a console opened there for instance. Only what is in it moves to `<program>.alt`."""
     me = me or Path(sys.executable).resolve().parent
     old = old_folder(program)
     start = start or (lambda exe: subprocess.Popen([str(exe)], cwd=str(exe.parent), close_fds=True,
                                                    creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)))
     report = {"from": previous, "to": __version__, "ok": False, "error": ""}
-    moved = False
+    ended, moved, copying = False, [], False
     try:
         if not _wait_for_end(after, wait):
             raise UpdateError("update_busy", f"Markwise {previous} did not end within {wait:.0f} seconds")
+        ended = True
         if old.exists():
             _retry(lambda: shutil.rmtree(old))
-        _retry(lambda: os.rename(program, old))
-        moved = True
-        shutil.copytree(me, program)
+        old.mkdir()
+        for child in sorted(program.iterdir()):
+            _retry(lambda child=child: os.rename(child, old / child.name))
+            moved.append(child.name)
+        copying = True
+        shutil.copytree(me, program, dirs_exist_ok=True)
         report["ok"] = True
     except (OSError, UpdateError) as exc:
         report["error"] = str(exc)
-        if moved:
-            shutil.rmtree(program, ignore_errors=True)
-            try:
-                _retry(lambda: os.rename(old, program))
-            except OSError as again:
-                report["error"] += f"; putting {old.name} back failed as well: {again}"
+        try:
+            if copying:  # everything old has moved out, so what is in the folder now is a part of the new version
+                for child in list(program.iterdir()):
+                    shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
+            for name in moved:
+                _retry(lambda name=name: os.rename(old / name, program / name))
+            if old.exists():
+                old.rmdir()
+        except OSError as again:
+            report["error"] += f"; putting the old version back failed as well: {again}"
     if report["ok"]:
         shutil.rmtree(old, ignore_errors=True)
     write_report(report, home)
-    # Started again only when the old program has ended: with it still running, a second window would only confuse.
-    if moved and (program / EXE).exists() and not os.environ.get("MARKWISE_UPDATE_NO_START"):
+    # Started again, the new version or the old one put back, only once the old program has ended: with it still
+    # running, a second window would only confuse.
+    if ended and (program / EXE).exists() and not os.environ.get("MARKWISE_UPDATE_NO_START"):
         start(program / EXE)
     return report
 

@@ -184,6 +184,19 @@ def test_the_new_version_takes_the_place_of_the_old_once_it_has_ended(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["Markwise", "home"]
 
 
+def test_a_console_open_in_the_program_folder_does_not_stop_the_update(tmp_path):
+    program, new = folders(tmp_path)
+    console = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], cwd=program)
+    started = []
+    try:
+        report = updates.finish(program, 2**31 - 1, "0.6.0", me=new, start=started.append, home=tmp_path / "home")
+    finally:
+        console.kill()
+        console.wait()
+    assert report["ok"], report["error"]
+    assert (program / "new.txt").exists() and not (program / "old.txt").exists() and started
+
+
 def test_a_failed_copy_puts_the_old_version_back_and_starts_it(tmp_path):
     program, new = folders(tmp_path)
     started = []
