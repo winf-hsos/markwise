@@ -1028,6 +1028,16 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .booklet-options { list-style: none; margin: 0; padding: 0 0 0 2px; display: grid; gap: 8px; }
 .booklet-options li { display: grid; grid-template-columns: 16px 14px 1fr; gap: 10px; align-items: start; }
 .booklet-box { width: 14px; height: 14px; border: 1px solid #555; margin-top: 3px; }
+/* the solution, shown while an exam is put together; green as everywhere else for "correct" */
+.booklet-options li.correct .booklet-box { display: grid; place-items: center; border-color: var(--green); background: var(--green-soft); }
+.booklet-options li.correct .booklet-box svg { width: 12px; height: 12px; fill: none; stroke: var(--green-strong); stroke-width: 3; }
+.booklet-options li.correct > b, .booklet-options li.correct > span { color: var(--green-strong); }
+.booklet-solution { margin: 6px 0 8px; padding: 6px 10px; border-left: 3px solid var(--green); background: var(--green-soft);
+  color: var(--green-strong); font-size: 13px; white-space: pre-wrap; }
+.booklet-solution small { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+.booklet-solution.brief { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.booklet-solution .sep { margin: 0 6px; opacity: 0.6; }
+.booklet-answer { display: block; padding: 2px 2px 0; color: var(--green-strong); font-size: 13px; font-style: normal; }
 .booklet-lines { height: calc(var(--lines) * 26px); background: repeating-linear-gradient(to bottom, transparent 0 25px, #bbb 25px 26px); margin: 4px 0 12px; }
 .booklet-strip { display: inline-flex; align-items: flex-end; gap: 6px; padding: 6px 10px; background: #ececec; border-radius: 3px; font-size: 11px; color: #555; }
 .booklet-strip > span:first-child { margin-right: 6px; align-self: center; }

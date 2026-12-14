@@ -762,8 +762,9 @@ class Api:
 
     @_answer
     def exam_items(self, lang: str, refs: list, exam_path: str = "") -> dict:
-        """Questions as the booklet shows them, in the exam's language and without the solution, for the exam page:
-        `refs` are [{pool, id}]. A question that cannot be read comes back with `missing`. With the exam's path, a
+        """Questions as the booklet shows them, in the exam's language, for the exam page, with the solution: which
+        options are correct, the expected answer of a free-text question and the answer per marker, since whoever
+        puts an exam together may see them (Nicolas, 2026-12-14). `refs` are [{pool, id}]. A question that cannot be read comes back with `missing`. With the exam's path, a
         frozen exam's questions are read from its own copy."""
         lang = lang if lang in booklet.WORDS else "de"
         exam = Exam.open(exam_path) if exam_path else None
@@ -789,13 +790,15 @@ class Api:
             items.append({
                 "pool": pool_path, "id": qid, "type": item.type, "stem": item.stem, "code": item.code,
                 "code_language": item.code_language, "image_columns": item.image_columns, "lines": item.lines,
-                "half_points": item.half_points, "options": [{"id": o["id"], "text": o["text"]} for o in item.options],
+                "half_points": item.half_points,
+                "options": [{"id": o["id"], "text": o["text"], "correct": bool(o["correct"])} for o in item.options],
                 "labels": [label["id"] for label in item.labels],
+                "answers": {label["id"]: label["answer"] for label in item.labels}, "expected": item.expected,
                 "figures": [{"name": path.name, "data": catalog.data_url(path)} for path in item.figures],
             })
         words = booklet.WORDS[lang]
         return {"items": items, "words": {k: words[k] for k in ("question", "point", "points", "single", "multiple",
-                                                                 "labels", "examiners_only")}}
+                                                                 "labels", "examiners_only", "expected")}}
 
     @_answer
     def open_preview(self, exam_path: str) -> str:
