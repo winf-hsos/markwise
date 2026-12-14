@@ -214,3 +214,12 @@ def test_releasing_the_drafts_a_list_shows_skips_others_and_keeps_those_with_err
     monkeypatch.setenv("USERNAME", "examiner-b")
     assert Api().release_questions(items)["data"]["released"] == []  # released already: not touched again
     assert list(pool.find("co-002").data["released_by"]) == ["examiner-a"]
+
+
+def test_the_list_rows_name_who_released_a_question(pool):
+    """The exam page's menu offers "release" or "withdraw my release" from the list rows alone."""
+    by_id = lambda: {r["id"]: r for r in catalog.rows(pool)}
+    assert by_id()["co-001"]["released_by"] == []
+    lifecycle.release(pool, "co-001", "Examiner A")
+    row = by_id()["co-001"]
+    assert row["status"] == "released" and row["released_by"] == ["Examiner A"]

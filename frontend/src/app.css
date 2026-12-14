@@ -692,6 +692,11 @@ div.inline-view { white-space: pre-wrap; }
 .menu-list button:disabled { color: var(--faint); cursor: default; }
 .menu-list button:disabled:hover { background: transparent; }
 .menu-hint { margin-left: auto; font-size: 11.5px; color: var(--faint); padding-left: 14px; }
+/* a menu at the pointer or under a row's "more" button, placed by ContextMenu */
+.context-menu { position: fixed; right: auto; z-index: 60; min-width: 230px; }
+.context-menu button.danger, .context-menu button.danger svg { color: var(--red); stroke: var(--red); }
+.menu-line { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+.menu-line:first-child, .menu-line:last-child, .menu-line + .menu-line { display: none; }
 .code-dialog-field .code-input { min-height: 220px; }
 .image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; max-height: 360px; overflow: auto; padding: 2px; }
 .image-tile { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--paper); cursor: pointer; text-align: left; }

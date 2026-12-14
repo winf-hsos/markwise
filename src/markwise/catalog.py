@@ -81,6 +81,7 @@ def rows(pool: Pool, lang: str = "de") -> list[dict]:
             "level": q.level,
             "time_seconds": q.get("time_seconds"),
             "status": q.status,
+            "released_by": [str(r) for r in q.data.get("released_by") or []],
             "exam": q.exam,
             "quiz": q.quiz,
             "variant_of": q.variant_of,

@@ -22,6 +22,8 @@
   import ConceptPick from "../components/ConceptPick.svelte";
   import Dialog from "../components/Dialog.svelte";
   import QuestionPreview from "../components/QuestionPreview.svelte";
+  import ContextMenu from "../components/ContextMenu.svelte";
+  import { sheet } from "../lib/sheet.svelte.js";
 
   // The exams of the current module, and putting one together by hand: its questions in order, with points.
   const modulePath = $derived(app.settings?.current_module || "");
@@ -781,6 +783,58 @@
   // A look at a question in a dialog: answers, feedback, findings and details, without leaving the exam.
   let previewing = $state(null);
   let previewOpen = $state(false);
+  // The actions on one question, in a menu opened by a right-click on its row or by the row's "more" button:
+  // preview, edit, release, and adding or removing it; in the exam also drawing another in its place.
+  let rowMenu = $state(null);
+
+  function questionActions(pool, id, at = null) {
+    const row = rows.get(key(pool, id));
+    const entryIndex = current.entries.findIndex((e) => e.pool === pool && e.id === id);
+    const inside = entryIndex >= 0;
+    const items = [
+      { label: t("exams.preview"), icon: "eye", disabled: !row, onclick: () => previewQuestion(pool, id) },
+      { label: t("exams.edit"), icon: "edit", disabled: !row, onclick: () => editQuestion(pool, id) },
+    ];
+    if (row && row.status !== "retired") {
+      const reviewers = row.released_by ?? [];
+      const mine = Boolean(sheet.me) && reviewers.includes(sheet.me);
+      items.push(null, mine
+        ? { label: t("life.withdraw"), icon: "undo", onclick: () => releaseStep("withdraw", pool, id) }
+        : { label: t(reviewers.length ? "life.releaseAlso" : "life.release"), icon: "check", disabled: row.errors > 0,
+          title: row.errors > 0 ? t("err.has_errors") : t("life.releaseHint"), onclick: () => releaseStep("release", pool, id) });
+    }
+    items.push(null);
+    if (at !== null && entries[at]) {
+      items.push({ label: t("exams.redrawShort"), title: t("blueprint.redraw"), icon: "refresh", disabled: locked || !row, onclick: () => redrawQuestion(entries[at]) });
+    }
+    items.push(inside
+      ? { label: t("exams.remove"), icon: "trash", danger: true, disabled: locked, onclick: () => removeAt(entryIndex) }
+      : { label: t("exams.add"), icon: "plus", disabled: locked || !row, onclick: () => add(row) });
+    return items;
+  }
+
+  // `at` is the question's place among the exam's entries, for the actions only the exam has.
+  function openRowMenu(event, pool, id, at = null) {
+    if (drag) return;
+    event.preventDefault();
+    const button = event.type === "contextmenu" ? null : event.currentTarget;
+    const box = button?.getBoundingClientRect();
+    rowMenu = {
+      x: box ? box.right : event.clientX, y: box ? box.bottom + 4 : event.clientY, right: Boolean(box),
+      opener: button, items: questionActions(pool, id, at),
+    };
+  }
+
+  async function releaseStep(step, pool, id) {
+    try {
+      await call(step === "release" ? "release_question" : "withdraw_release", pool, id);
+      showToast(t(`life.${step}Toast`, { id }));
+      refreshQuestions(modulePath); // the exam checks itself anew once the questions are read again
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  }
+
   async function previewQuestion(pool, id) {
     try {
       previewing = await call("get_question", pool, id);
@@ -1057,13 +1111,15 @@
               {@const rowKey = key(q.pool, q.id)}
               {@const shown = chosenKey === rowKey ? rendered[rowKey] : null}
               <div class="picker-row" class:added class:chosen={chosenKey === rowKey} data-key={rowKey} class:held={drag && drag.pool === q.pool && drag.id === q.id}
-                title={added ? t("exams.inExam") : t("exams.dragRow")} onpointerdown={(e) => pressRow(e, q)}>
+                title={added ? t("exams.inExam") : t("exams.dragRow")} onpointerdown={(e) => pressRow(e, q)}
+                oncontextmenu={(e) => openRowMenu(e, q.pool, q.id)}>
                 <div class="entry-main">
                   <div class="q-row-head">
                     <span class="type-icon"><Icon name={TYPE_ICONS[q.type] ?? "questions"} /></span>
                     <span class="qid">{q.id}</span>
                     <span class="q-concept">{q.variant_of ? t("q.variantOf", { id: q.variant_of }) : q.concept_name}</span>
                     {#if q.errors}<span class="tag red"><i class="dot"></i>{q.errors} {t("sev.error")}</span>{/if}
+                    {#if q.status === "draft"}<span class="tag warn" title={t("exams.draftHint")}>{t("status.draft")}</span>{/if}
                     {#if q.time_seconds}<span class="tag">{formatTime(q.time_seconds)}</span>{/if}
                     {#if untranslated(q)}<span class="tag warn" title={t("exams.noLangHint")}>{t("exams.noLang", { lang: current.language.toUpperCase() })}</span>{/if}
                   </div>
@@ -1078,8 +1134,8 @@
                     </ol>
                   {/if}
                 </div>
-                <button class="icon-btn small-icon" title={t("exams.preview")} aria-label={t("exams.preview")} onclick={() => previewQuestion(q.pool, q.id)}><Icon name="eye" /></button>
-                <button class="icon-btn small-icon" title={t("exams.edit")} aria-label={t("exams.edit")} onclick={() => editQuestion(q.pool, q.id)}><Icon name="edit" /></button>
+                <button class="icon-btn small-icon row-more" title={t("exams.rowMenu")} aria-label={t("exams.rowMenu")} aria-haspopup="menu"
+                  onclick={(e) => openRowMenu(e, q.pool, q.id)}><Icon name="more" /></button>
                 {#if added}
                   <button class="icon-btn small-icon picker-take" title={t("exams.remove")} aria-label={t("exams.remove")} disabled={locked} onclick={() => removeRow(q)}><Icon name="remove" /></button>
                 {:else}
@@ -1114,6 +1170,7 @@
                   class:line={outline && !drag} data-key={x.k} animate:flip={{ duration: 160 }}
                   role={outline && !drag ? "button" : null} tabindex={outline && !drag ? 0 : null}
                   onpointerdown={(e) => outline && !drag && pressLine(e, x)}
+                  oncontextmenu={(e) => outline && !drag && !x.section && !x.slot && openRowMenu(e, entries[x.index].pool, x.id, x.index)}
                   onkeydown={(e) => outline && e.key === "Enter" && openLine(x)}>
                   {#if x.section}
                     {#if outline && !drag}<span class="fold-toggle" class:shut={x.closed} title={t(x.closed ? "exams.openSection" : "exams.closeSection")}><Icon name="chevron" /></span>{/if}
@@ -1169,12 +1226,13 @@
               {@const item = rendered[entry.k]}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
               <li class="exam-entry" class:landed={landedKey === entry.k} class:chosen={chosenKey === entry.k} data-key={entry.k}
-                onclick={(e) => clickEntry(e, entry.k)}>
+                onclick={(e) => clickEntry(e, entry.k)} oncontextmenu={(e) => openRowMenu(e, entry.pool, entry.id, i)}>
                 <div class="entry-bar">
                   <button class="drag-handle" title={t("exams.dragHandle")} aria-label={t("exams.dragHandle")}
                     onpointerdown={(e) => pressHandle(e, i)} onkeydown={(e) => onHandleKey(e, i)}><Icon name="grip" /></button>
                   <span class="type-icon"><Icon name={TYPE_ICONS[entry.row?.type] ?? "questions"} /></span>
                   <span class="qid">{entry.id}</span>
+                  {#if entry.row?.status === "draft"}<span class="tag warn" title={t("exams.draftHint")}>{t("status.draft")}</span>{/if}
                   {#if entry.row}
                     <ConceptPick quiet pool={entry.pool} concept={entry.row.concept} name={entry.row.concept_name}
                       variantOf={entry.row.variant_of} variants={entry.row.variants?.length ?? 0}
@@ -1191,9 +1249,8 @@
                     <span>{t("exams.pointsShort")}</span>
                   </label>
                   <span class="entry-tools">
-                    <button class="icon-btn small-icon" title={t("exams.preview")} aria-label={t("exams.preview")} disabled={!entry.row} onclick={() => previewQuestion(entry.pool, entry.id)}><Icon name="eye" /></button>
-                    <button class="icon-btn small-icon" title={t("exams.edit")} aria-label={t("exams.edit")} disabled={!entry.row} onclick={() => editQuestion(entry.pool, entry.id)}><Icon name="edit" /></button>
-                    <button class="icon-btn small-icon" title={t("blueprint.redraw")} aria-label={t("blueprint.redraw")} disabled={locked || !entry.row} onclick={() => redrawQuestion(entry)}><Icon name="refresh" /></button>
+                    <button class="icon-btn small-icon row-more" title={t("exams.rowMenu")} aria-label={t("exams.rowMenu")} aria-haspopup="menu"
+                      onclick={(e) => openRowMenu(e, entry.pool, entry.id, i)}><Icon name="more" /></button>
                     <button class="icon-btn small-icon danger" title={t("exams.remove")} aria-label={t("exams.remove")} disabled={locked} onclick={() => removeAt(i)}><Icon name="trash" /></button>
                   </span>
                 </div>
@@ -1248,3 +1305,5 @@
 </div>
 
 <NewExamDialog bind:open={newOpen} module={modulePath} languages={languages.length ? languages : ["de", "en"]} oncreated={created} />
+
+<ContextMenu bind:menu={rowMenu} />
