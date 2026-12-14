@@ -92,7 +92,8 @@ export const HELP = {
         "Mit den Pfeilen über der Frage, Alt+←/→ oder Bild ↑/↓ blätterst du durch die Liste, auch wenn sie ausgeblendet ist.",
       ],
       tour: [
-        { target: "q-search", title: "Suchen", text: "Sucht in Fragetext, Antworten, Begründungen und Kennung." },
+        { target: "q-search", title: "Suchen", text: "Sucht in Fragetext, Antworten, Begründungen und Kennung, in allen Sprachen." },
+        { target: "q-language", title: "Sprache", text: "Zeigt alle Fragen in einer Sprache, in der Liste und beim Bearbeiten. Die Wahl bleibt, bis du sie änderst; DE und EN an einer Frage stellen dasselbe um." },
         { target: "q-filters", title: "Filter", text: "Jeder Filter nennt seinen Namen und zeigt blau, was gewählt ist. Mehrere Werte in einem Filter bedeuten „oder“." },
         { target: "q-count", title: "Anzahl und Ansicht", text: "Wie viele Fragen die Liste zeigt und wie viele Varianten eingeklappt sind. Daneben: Filter zurücksetzen, alle Varianten ein- und ausklappen, Liste und Statistik ein- und ausblenden." },
         { target: "q-list", title: "Die Liste", text: "Ein Klick zeigt eine Frage rechts; die Pfeiltasten wandern durch die Liste. Die Kante rechts lässt sich ziehen, um die Liste breiter oder schmaler zu machen." },
@@ -117,7 +118,8 @@ export const HELP = {
         "The arrows above the question, Alt+←/→ or Page Up/Down page through the list, also while it is hidden.",
       ],
       tour: [
-        { target: "q-search", title: "Search", text: "Searches question texts, answers, rationales and identifiers." },
+        { target: "q-search", title: "Search", text: "Searches question texts, answers, rationales and identifiers, in all languages." },
+        { target: "q-language", title: "Language", text: "Shows every question in one language, in the list and while editing. The choice stays until you change it; DE and EN at a question switch the same." },
         { target: "q-filters", title: "Filters", text: "Each filter names itself and shows in blue what is chosen. Several values in one filter mean “or”." },
         { target: "q-count", title: "Count and view", text: "How many questions the list shows and how many variants are folded away. Next to it: clear filters, fold all variants, show or hide the list and the statistics." },
         { target: "q-list", title: "The list", text: "A click shows a question on the right; the arrow keys move through the list. Drag its right edge to make it wider or narrower." },

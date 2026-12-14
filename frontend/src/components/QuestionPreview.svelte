@@ -1,5 +1,6 @@
 <script>
   import Icon from "./Icon.svelte";
+  import { setQuestionLanguage, sheet } from "../lib/sheet.svelte.js";
   import Menu from "./Menu.svelte";
   import InlineText from "./InlineText.svelte";
   import QuestionDetails from "./QuestionDetails.svelte";
@@ -34,9 +35,12 @@
   });
   const isInherited = (key) => key in (question.inherited ?? {}) && (question.data[key] == null || question.data[key] === "");
   const languages = $derived(question.languages);
+  // Without a `language` of its own (an exam's), the sheet shows the language chosen for all questions, and its
+  // switch changes that choice for all of them; in an exam the switch changes only this look at the question.
   let lang = $state(null);
-  const shown = $derived(lang && languages.includes(lang) ? lang : languages.includes(language) ? language
-    : languages.includes(ui.lang) ? ui.lang : languages[0]);
+  const wanted = $derived(language ? lang ?? language : sheet.lang);
+  const shown = $derived(languages.includes(wanted) ? wanted : languages.includes(ui.lang) ? ui.lang : languages[0]);
+  const chooseLanguage = (code) => (language ? (lang = code) : setQuestionLanguage(code));
 
   const pick = (value) => (value && typeof value === "object" ? value[shown] ?? "" : value ?? "");
   const severityClass = { error: "red", warning: "warn", note: "" };
@@ -216,7 +220,7 @@
     {#if languages.length > 1}
       <div class="seg seg-small" role="group">
         {#each languages as code}
-          <button class:on={shown === code} onclick={() => (lang = code)}
+          <button class:on={shown === code} onclick={() => chooseLanguage(code)}
             title={missing.includes(code) ? t("edit.missingIn", { lang: code.toUpperCase() }) : null}>{code.toUpperCase()}{#if missing.includes(code)}<i class="dot warn-dot"></i>{/if}</button>
         {/each}
       </div>

@@ -8,7 +8,8 @@
   import NewQuestionDialog from "../components/NewQuestionDialog.svelte";
   import { call } from "../lib/api.js";
   import { ask } from "../lib/confirm.svelte.js";
-  import { errorText, t } from "../lib/i18n.svelte.js";
+  import { errorText, t, ui } from "../lib/i18n.svelte.js";
+  import { setQuestionLanguage, sheet } from "../lib/sheet.svelte.js";
   import { app, pending, showToast } from "../lib/state.svelte.js";
   import { recall, remember } from "../lib/viewstate.svelte.js";
   import { dropQuestions, ensureQuestions, questionsOf, refreshQuestions } from "../lib/questions.svelte.js";
@@ -20,6 +21,10 @@
   // The questions come from memory, shared with the other pages; see lib/questions.svelte.js.
   const store = $derived(questionsOf(modulePath));
   const pools = $derived(store.pools);
+  // The languages of the module's pools, for the one switch that shows every question in one of them.
+  const questionLanguages = $derived([...new Set(pools.flatMap((p) => p.languages ?? []))]);
+  const listLanguage = $derived(questionLanguages.includes(sheet.lang) ? sheet.lang
+    : questionLanguages.includes(ui.lang) ? ui.lang : questionLanguages[0]);
   const questions = $derived(store.questions);
   const loading = $derived(store.loading);
   const error = $derived(store.error && !store.loaded ? errorText(store.error) : "");
@@ -408,6 +413,14 @@
     </div>
     {#if module}
       <div class="actions">
+        {#if questionLanguages.length > 1}
+          <div class="seg" role="group" aria-label={t("q.languageHint")} title={t("q.languageHint")} data-tour="q-language">
+            {#each questionLanguages as code}
+              <button class:on={listLanguage === code} aria-pressed={listLanguage === code}
+                onclick={() => setQuestionLanguage(code)}>{code.toUpperCase()}</button>
+            {/each}
+          </div>
+        {/if}
         <button class="btn" onclick={load} disabled={loading}><Icon name="refresh" />{t("q.reload")}</button>
         {#if pools.some((p) => p.exists)}
           <button class="btn primary" data-tour="q-new" onclick={() => { newPreset = { pool: filter.pool.length === 1 ? filter.pool[0] : "", concept: filter.concept.length === 1 ? filter.concept[0] : "" }; newOpen = true; }}><Icon name="plus" />{t("q.new")}</button>
@@ -512,7 +525,7 @@
               {#if q.status === "retired"}<span class="tag">{t("status.retired")}</span>{/if}
               {#if q.quiz}<span class="tag">{q.exam ? t("use.both") : t("use.quiz")}</span>{/if}
             </span>
-            <span class="q-stem">{q.unreadable ? t("q.unreadable") : q.stem}</span>
+            <span class="q-stem">{q.unreadable ? t("q.unreadable") : q.stems?.[listLanguage] ?? q.stem}</span>
           </button>
           {#if kids}
             <button class="variant-toggle" class:folded aria-expanded={!folded} title={t(folded ? "q.unfold" : "q.fold", { n: kids })}
