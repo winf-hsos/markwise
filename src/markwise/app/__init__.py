@@ -13,6 +13,28 @@ STATIC = Path(__file__).parent / "static"
 ICON = Path(__file__).parent / "markwise.ico"
 DEV_URL = "http://localhost:5173"
 APP_ID = "HochschuleOsnabrueck.Markwise"
+# pywebview serves the interface on 127.0.0.1:42001 for every app that keeps Local Storage. With another pywebview
+# app running (FLEX3 Light, 2026-12-14), Markwise's server could not start, and the window asked the other app for
+# index.html: "404 Not Found". Markwise takes a port of its own; Local Storage belongs to the port, so it stays
+# fixed as long as the port is free.
+HTTP_PORT = 42817
+PORT_TRIES = 10
+
+
+def free_port(first: int = HTTP_PORT, tries: int = PORT_TRIES) -> int:
+    """The first free port from `first` on; one the system picks when all `tries` are taken, for example by
+    further Markwise windows, which then remember nothing from earlier starts."""
+    import socket
+    for port in range(first, first + tries):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
 
 
 def drop_page_cache(storage: Path) -> None:
@@ -59,7 +81,8 @@ def run(dev: bool = False, debug: bool = False) -> None:
     import threading
     from .. import updates
     threading.Thread(target=updates.clean_up, daemon=True).start()  # what the last update left next to the folder
-    webview.start(debug=debug, private_mode=False, storage_path=str(storage), icon=str(ICON))
+    webview.start(debug=debug, private_mode=False, storage_path=str(storage), icon=str(ICON),
+                  http_port=None if dev else free_port())
     if api._restarting:
         # The new version waits for this process to end; a thread still running (a preview, a scan) must not
         # keep it waiting.
