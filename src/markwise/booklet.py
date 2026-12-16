@@ -496,6 +496,7 @@ def _label_rows(item: Item, words: dict) -> str:
 
 ANSWER_LINE = "block(width: 100%, height: 8mm, above: 0mm, below: 0mm, breakable: false, stroke: (bottom: 0.4pt + luma(70%)))"
 KEEP_LINES = 2  # lines of an answer area that stay together at either side of a page break
+STRIP_GAP = 4  # mm between the last answer line and the examiners' strip, so that the two stand apart clearly
 
 
 def _answer_area(count: int, strip: str) -> str:
@@ -503,6 +504,7 @@ def _answer_area(count: int, strip: str) -> str:
     page, but only between lines and with at least two of them on either side: the last two stay with the strip,
     so that the strip never stands alone at the top of a page (Nicolas, 2026-12-16). A short area stays whole."""
     count = max(count, 1)
+    strip = f"#v({STRIP_GAP}mm){strip}"
     lines = lambda n: "".join(f"#{ANSWER_LINE}" for _ in range(n))  # noqa: E731
     if count < 2 * KEEP_LINES:
         return f"#block(width: 100%, breakable: false, [{lines(count)}{strip}])\n"

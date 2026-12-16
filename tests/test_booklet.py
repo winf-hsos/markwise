@@ -335,5 +335,7 @@ def _check_answer_areas(pdf):
             nearest = max(above, key=lambda b: b[3])
             # lines between the text nearest above the strip and the strip itself, on this page
             own = [r for r in lines if nearest[3] < r.y0 < top]
+            if own:  # the strip stands clearly apart from the last line above it (Nicolas, 2026-12-16)
+                assert top - max(r.y0 for r in own) > 10, f"page {page.number + 1}: the strip touches the last line"
             if "Page" in nearest[4] or "Booklet" in nearest[4] or "Sheet" in nearest[4]:  # begun on an earlier page
                 assert len(own) >= 2, f"page {page.number + 1}: {len(own)} line(s) ran on with the strip"
