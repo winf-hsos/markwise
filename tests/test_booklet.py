@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import cv2
 import numpy as np
@@ -294,3 +295,45 @@ def test_the_cover_says_how_the_kinds_of_question_in_the_exam_are_scored(exam):
         assert words["score_multiple_partial"] in cover()
     else:
         assert words["score_single"] in text and "Multiple choice" not in text
+
+
+def test_an_answer_area_never_runs_on_with_fewer_than_two_lines(tmp_path):
+    """Where the lines of a free-text answer run on to the next page, at least two of them go there with the
+    examiners' strip, never the strip alone or a single line (Nicolas, 2026-12-16)."""
+    import_pool(write_legacy(tmp_path / "legacy"), tmp_path / "pool")
+    module = Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
+    pool = module.open_pools()[0]
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    # stems and line counts of different lengths, so that page breaks fall at many places in the answer areas
+    for n in range(40):
+        task = pool.new_question("colours", "free_text", author="Examiner A")
+        for lang in ("de", "en"):
+            task.data["stem"][lang] = "Explain the mixing of colours. " * (1 + n % 5)
+            task.data["expected"][lang] = "Yellow."
+        task.data["status"] = "released"
+        task.data["lines"] = 1 + (n * 5) % 9
+        task.save()
+        exam.add(module, pool.root, task.id, points=1)
+    exam.save()
+    _check_answer_areas(booklet.print_exam(exam).folder / "Exam booklet with answers.pdf")
+    exam.answers = "sheet"  # the answer sheet sets the same answer areas under "Question 1", "Question 2" …
+    exam.save()
+    _check_answer_areas(booklet.print_exam(exam).folder / "Answer sheet.pdf")
+
+
+def _check_answer_areas(pdf):
+    for page in list(pymupdf.open(pdf))[1:]:
+        words = page.get_text("blocks")
+        strips = [b for b in words if "Examiners only" in b[4]]
+        lines = [d["rect"] for d in page.get_drawings()
+                 if d["rect"].height < 1.5 and d["rect"].width > 300]  # the answer lines, drawn as wide rules
+        for strip in strips:
+            # the point values 0, 1, ½ stand in the strip, above its label: the strip begins at them
+            values = [b for b in words if re.fullmatch(r"[\d½\s]+", b[4]) and abs(b[3] - strip[3]) < 20]
+            top = min([strip[1]] + [b[1] for b in values])
+            above = [b for b in words if b[3] <= top and b not in values]
+            nearest = max(above, key=lambda b: b[3])
+            # lines between the text nearest above the strip and the strip itself, on this page
+            own = [r for r in lines if nearest[3] < r.y0 < top]
+            if "Page" in nearest[4] or "Booklet" in nearest[4] or "Sheet" in nearest[4]:  # begun on an earlier page
+                assert len(own) >= 2, f"page {page.number + 1}: {len(own)} line(s) ran on with the strip"

@@ -494,11 +494,21 @@ def _label_rows(item: Item, words: dict) -> str:
             f"align: bottom, row-gutter: 1.5mm, {', '.join(rows)}))\n")
 
 
-def _lines(count: int) -> str:
-    # the lines may run on to the next page, so that a long answer area never runs off the foot of one
-    return (f"#block(width: 100%, breakable: true, stack(spacing: 0mm, "
-            + ", ".join(["block(width: 100%, height: 8mm, stroke: (bottom: 0.4pt + luma(70%)))"] * max(count, 1))
-            + "))\n")
+ANSWER_LINE = "block(width: 100%, height: 8mm, above: 0mm, below: 0mm, breakable: false, stroke: (bottom: 0.4pt + luma(70%)))"
+KEEP_LINES = 2  # lines of an answer area that stay together at either side of a page break
+
+
+def _answer_area(count: int, strip: str) -> str:
+    """The lines of a free-text answer and the examiners' strip below them. A long area may run on to the next
+    page, but only between lines and with at least two of them on either side: the last two stay with the strip,
+    so that the strip never stands alone at the top of a page (Nicolas, 2026-12-16). A short area stays whole."""
+    count = max(count, 1)
+    lines = lambda n: "".join(f"#{ANSWER_LINE}" for _ in range(n))  # noqa: E731
+    if count < 2 * KEEP_LINES:
+        return f"#block(width: 100%, breakable: false, [{lines(count)}{strip}])\n"
+    return (f"#block(width: 100%, breakable: false, below: 0mm, [{lines(KEEP_LINES)}])"
+            + lines(count - 2 * KEEP_LINES)
+            + f"#block(width: 100%, breakable: false, above: 0mm, [{lines(KEEP_LINES)}{strip}])\n")
 
 
 def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free_text_answers: bool) -> str:
@@ -507,6 +517,9 @@ def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free
     out = [_stem(item, words)]
     if not beside:
         out += [_figures(item, names), _code(item)]
+    if free_text_answers and item.type == "free_text":
+        # the text of the question stays with the first lines of its answer, never alone at the foot of a page
+        out = [f"#block(sticky: true, width: 100%, [{''.join(out)}])\n"]
     if item.type in ("single", "multiple"):
         texts, cells = [], []
         for option in item.options:
@@ -525,8 +538,7 @@ def _question(item: Item, words: dict, names: dict[Path, str], boxes: bool, free
     elif free_text_answers and item.type == "labels":
         out.append(_label_rows(item, words))
     elif free_text_answers:
-        out.append(_lines(item.lines))
-        out.append(_point_strip(item, words))
+        out.append(_answer_area(item.lines, _point_strip(item, words)))
     else:
         out.append(f"#text(size: 9pt, style: \"italic\", {_s(words['free_text_here'].format(n=item.number))})\n")
     # A choice or labelling question stays on one page with its figure; a free-text question may run on with its lines.
@@ -872,8 +884,8 @@ def _answer_sheet(items: list[Item], words: dict, cover_space: str) -> str:
     # a labelling question's rows stay together, the lines of a free-text answer may run on
     answers = "".join(
         f"#block(breakable: {'false' if i.type == 'labels' else 'true'}, below: 9mm, "
-        f"[#text(weight: \"bold\", {_s(words['question'] + ' ' + str(i.number))})"
-        f"#parbreak(){_label_rows(i, words) if i.type == 'labels' else _lines(i.lines) + _point_strip(i, words)}])\n"
+        f"[#block(sticky: true, text(weight: \"bold\", {_s(words['question'] + ' ' + str(i.number))}))"
+        f"{_label_rows(i, words) if i.type == 'labels' else _answer_area(i.lines, _point_strip(i, words))}])\n"
         for i in free)
     # The answer sheet is what is filled in, so it says again how, with the same examples as the cover.
     legend = f"#parbreak()#{_legend_text(words)}" if free and any(
