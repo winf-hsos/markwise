@@ -665,11 +665,13 @@ def _scanned_page_setup(exam_code: str, words: dict, title: str) -> str:
         f"  place(top + left, dx: {code_left}mm, dy: {p.code_top}mm, if key in codes {{ image(bytes(codes.at(key)), "
         f"format: \"svg\", width: {code_width}mm) }} else {{ rect(width: {code_width}mm, height: {p.code_height}mm, "
         "stroke: 0.5pt + luma(85%)) })\n"
-        f"  place(top + left, dx: 22mm, dy: 11.5mm, text(size: 11pt, weight: \"bold\", {_s(title)}))\n"
         f"  let group = if info.group != \"\" {{ {_s(' · ' + words['group'] + ' ')} + info.group }} else {{ \"\" }}\n"
-        f"  place(top + left, dx: 22mm, dy: 17.5mm, text(size: 8.5pt, fill: luma(30%), "
+        # the exam's title on the left and, on the same line and baseline, code, booklet and page on the right
+        # (Nicolas, 2026-12-16), so that the header takes a single line
+        f"  place(top + left, dx: 22mm, dy: 11.5mm, box(width: {p.page_width - 44:g}mm, "
+        f"[#text(size: 11pt, weight: \"bold\", {_s(title)})#h(1fr)#text(size: 8.5pt, fill: luma(30%), "
         f"{_s(exam_code + ' · ' + words['booklet'] + ' ')} + info.number + group + {_s(' · ' + words['page'] + ' ')} "
-        "+ str(pb)))\n"
+        "+ str(pb))]))\n"
         f"  place(top + left, dx: 22mm, dy: {p.code_top - 0.5}mm, box(width: {code_left - 26}mm, height: 4mm, "
         f"align(left + horizon, text(size: 7pt, fill: luma(40%), {_s('Markwise · ' + exam_code + ' · ' + words['fold'])}))))\n"
         f"  if pb == 1 and info.name != none {{ {person}; {person_note} }}\n"
