@@ -584,10 +584,12 @@ def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note
     facts.append((words["total"], f"{total:g}"))
     if exam.examiners:
         facts.append((words["examiners"], ", ".join(exam.examiners)))
-    # The parts of the exam with their points, so that the students can plan their time.
-    for sections in _sections_at(exam).values():
-        for section in sections:
-            facts.append((section.title, _points(exam.section_points(section), words)))
+    # The parts of the exam with their points, so that the students can plan their time, unless the exam leaves
+    # them out; the parts still head their questions inside the booklet.
+    if not exam.hide_parts:
+        for sections in _sections_at(exam).values():
+            for section in sections:
+                facts.append((section.title, _points(exam.section_points(section), words)))
     rows = ", ".join(f"text(fill: luma(35%), {_s(k)}), {_s(v)}" for k, v in facts)
     return (
         f"#text(size: 9pt, fill: luma(35%), {_s(module.name)})\n\n"

@@ -166,6 +166,15 @@ def test_sections_head_their_questions_in_the_booklet_and_the_key(exam):
     assert pages.index("Part A") < pages.index("1 What colour is the sky?") < pages.index("Part B") < pages.index("2 Mix")
     assert "Empty part" not in text
     assert "Part B 2 points" in text  # the cover lists the parts with their points
+    # left out on the cover, the parts still head their questions inside the booklet
+    exam.hide_parts = True
+    exam.save()
+    assert Exam.open(exam.root).hide_parts
+    printed = booklet.print_exam(exam)
+    pdf = pymupdf.open(printed.folder / "Exam booklet.pdf")
+    cover = " ".join(pdf[0].get_text().split())
+    assert "Part B" not in cover and "Total points" in cover
+    assert "Part B" in " ".join(" ".join(p.get_text() for p in pdf[1:]).split())
 
 
 def test_the_date_is_printed_as_people_write_it_in_the_exams_language(exam):

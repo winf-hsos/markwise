@@ -120,6 +120,7 @@ class Exam:
     anonymous: bool = False  # booklets without names even with a participant list; names come by the student number
     scoring: str = "all"  # fixed beforehand with the points, as § 5 (3) c AT asks for the weights
     hide_letters: bool = False  # the letters a, b, c … beside the options left out, where nothing needs them
+    hide_parts: bool = False  # the cover without the list of the exam's parts and their points
     frozen: Frozen | None = None
 
     @property
@@ -163,6 +164,7 @@ class Exam:
             anonymous=bool(raw.get("anonymous", False)),
             scoring=str(raw.get("scoring")) if raw.get("scoring") in SCORING_MODES else "all",
             hide_letters=bool(raw.get("hide_letters", False)),
+            hide_parts=bool(raw.get("hide_parts", False)),
             frozen=_frozen(raw.get("frozen")),
         )
 
@@ -224,6 +226,7 @@ class Exam:
             "anonymous": self.anonymous,
             "scoring": "" if self.scoring == "all" else self.scoring,
             "hide_letters": self.hide_letters,
+            "hide_parts": self.hide_parts,
             "blueprint": [row.to_toml() for row in self.blueprint],
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in self.questions],
             "sections": [{k: v for k, v in (("id", s.id), ("title", s.title), ("note", s.note), ("before", s.before),

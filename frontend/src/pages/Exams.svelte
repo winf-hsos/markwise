@@ -1034,6 +1034,13 @@
             onchange={(e) => saveSetting("hide_letters", e.currentTarget.value === "hide")}>
             <option value="show">{t("exams.letters.show")}</option><option value="hide">{t("exams.letters.hide")}</option>
           </select></label>
+        {#if entries.some((e) => e.kind === "section")}
+          <label class="field" title={t("exams.partsHint")}><span>{t("exams.parts")}</span>
+            <select class="select" value={current.hide_parts ? "hide" : "show"}
+              onchange={(e) => saveSetting("hide_parts", e.currentTarget.value === "hide")}>
+              <option value="show">{t("exams.parts.show")}</option><option value="hide">{t("exams.parts.hide")}</option>
+            </select></label>
+        {/if}
         <label class="field" data-tour="exam-scoring"><span>{t("exams.scoring")}</span>
           <select class="select" value={current.scoring ?? "all"} disabled={locked} title={t(`exams.scoring.${current.scoring ?? "all"}Hint`)}
             onchange={(e) => saveSetting("scoring", e.currentTarget.value, e.currentTarget)}>

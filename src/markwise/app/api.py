@@ -595,7 +595,7 @@ class Api:
                   if exam.frozen else None)
         people = participants.load(exam)
         return {**self._exam_entry(exam), "examiners": exam.examiners, "entries": entries,
-                "duration": exam.duration, "shuffle": exam.shuffle, "scoring": exam.scoring, "hide_letters": exam.hide_letters, "letters": exam.letters, "spares": exam.spares, "anonymous": exam.anonymous, "blueprint": blueprint,
+                "duration": exam.duration, "shuffle": exam.shuffle, "scoring": exam.scoring, "hide_letters": exam.hide_letters, "hide_parts": exam.hide_parts, "letters": exam.letters, "spares": exam.spares, "anonymous": exam.anonymous, "blueprint": blueprint,
                 "frozen": frozen, "participants": len(people),
                 "participants_file": str(participants.file_of(exam)) if people else "",
                 "findings": [f.to_dict() for f in exam.check(module)], "printed": booklet.printed_files(exam)}
@@ -648,6 +648,8 @@ class Api:
             exam.anonymous = bool(fields["anonymous"])
         if "hide_letters" in fields:
             exam.hide_letters = bool(fields["hide_letters"])
+        if "hide_parts" in fields:
+            exam.hide_parts = bool(fields["hide_parts"])
         if "blueprint" in fields:
             rows = []
             for row in fields["blueprint"]:
