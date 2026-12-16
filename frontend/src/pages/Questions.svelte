@@ -14,6 +14,8 @@
   import { recall, remember } from "../lib/viewstate.svelte.js";
   import { dropQuestions, ensureQuestions, questionsOf, refreshQuestions } from "../lib/questions.svelte.js";
   import { route } from "../lib/router.svelte.js";
+  import GroupHead from "../components/GroupHead.svelte";
+  import { groupRows, groupings, keepGrouping, readGrouping } from "../lib/grouping.js";
 
   const modulePath = $derived(app.settings?.current_module || "");
   const module = $derived(app.workspace.modules.find((m) => m.path === modulePath) ?? null);
@@ -36,6 +38,7 @@
   let listPane = $state(null);
   let restoredFor = $state(""); // the module whose remembered state this page shows
   let collapsed = $state([]); // keys of the questions whose variants are folded away
+  let shutGroups = $state([]); // groups folded away, as "grouping:key"
 
   // Every filter but the search is a list: several values of one filter count as "or", the filters as "and".
   const blank = { search: "", pool: [], concept: [], level: [], status: [], type: [], use: [], findings: [], time: [] };
@@ -78,6 +81,7 @@
     selected = kept.selected ?? null;
     filter = normalized(kept.filter);
     collapsed = kept.collapsed ?? [];
+    shutGroups = kept.shutGroups ?? [];
     // Another page may have sent the person here for one concept, or to add a question to it.
     if (pending.questionsFilter) {
       filter = normalized(pending.questionsFilter);
@@ -120,6 +124,7 @@
       filter: $state.snapshot(filter),
       selected: $state.snapshot(selected),
       collapsed: $state.snapshot(collapsed),
+      shutGroups: $state.snapshot(shutGroups),
     };
     if (restoredFor === modulePath) untrack(() => remember("questions", modulePath, state));
   });
@@ -255,7 +260,39 @@
   function toggleAllVariants() {
     collapsed = allFolded ? collapsed.filter((k) => !withVariants.includes(k)) : [...new Set([...collapsed, ...withVariants])];
   }
-  const order = $derived(listed.map((r) => r.q));
+  // Groups: the questions by concept, type or another property, each group folded away or open on its own or
+  // all at once. A variant stays below its question, in that question's group.
+  let groupBy = $state(readGrouping("questions"));
+  $effect(() => keepGrouping("questions", groupBy));
+  const groupOptions = $derived(groupings(["concept", "type", "level", "status", "use", "time", "findings", "pool"], pools.length));
+  const blocks = $derived.by(() => {
+    const result = new Map();
+    let last = null;
+    for (const r of listed) {
+      if (!r.child) result.set(rowKey(r.q), (last = [r]));
+      else last?.push(r);
+    }
+    return result;
+  });
+  const groups = $derived(groupRows(listed.filter((r) => !r.child).map((r) => r.q), groupBy, t));
+  const groupKey = (g) => `${groupBy}:${g.key}`;
+  const entries = $derived(groups
+    ? groups.flatMap((g) => {
+      const shut = shutGroups.includes(groupKey(g));
+      const count = g.rows.reduce((n, q) => n + 1 + (blocks.get(rowKey(q))?.[0].kids ?? 0), 0);
+      return [{ head: true, k: groupKey(g), label: g.label, count, shut },
+        ...(shut ? [] : g.rows.flatMap((q) => blocks.get(rowKey(q)) ?? []))];
+    })
+    : listed);
+  const allGroupsShut = $derived(Boolean(groups?.length) && groups.every((g) => shutGroups.includes(groupKey(g))));
+  function toggleGroup(k) {
+    shutGroups = shutGroups.includes(k) ? shutGroups.filter((s) => s !== k) : [...shutGroups, k];
+  }
+  function toggleAllGroups() {
+    const keys = (groups ?? []).map(groupKey);
+    shutGroups = allGroupsShut ? shutGroups.filter((s) => !keys.includes(s)) : [...new Set([...shutGroups, ...keys])];
+  }
+  const order = $derived(entries.filter((r) => !r.head).map((r) => r.q));
 
   // Concepts for the filter, by name: [id, name], from the questions of the chosen pool.
   const concepts = $derived(
@@ -484,6 +521,16 @@
           aria-label={t(listOpen ? "q.listHide" : "q.listShow")} onclick={() => (listOpen = !listOpen)}><Icon name="panel" /></button>
         <button class="icon-btn small-icon" class:on={statsOpen} aria-pressed={statsOpen} title={t(statsOpen ? "stats.hide" : "stats.show")}
           aria-label={t(statsOpen ? "stats.hide" : "stats.show")} onclick={() => (statsOpen = !statsOpen)}><Icon name="chart" /></button>
+        <label class="sort group-by" data-tour="q-group">
+          <span>{t("group.label")}</span>
+          <select class="select select-small" bind:value={groupBy}>
+            {#each groupOptions as key}<option value={key}>{t(`group.by.${key}`)}</option>{/each}
+          </select>
+        </label>
+        {#if groups?.length}
+          <button class="icon-btn small-icon" title={t(allGroupsShut ? "group.openAll" : "group.closeAll")}
+            aria-label={t(allGroupsShut ? "group.openAll" : "group.closeAll")} onclick={toggleAllGroups}><Icon name={allGroupsShut ? "unfold" : "fold"} /></button>
+        {/if}
         <label class="sort">
           <span>{t("sort.label")}</span>
           <select class="select select-small" bind:value={sort}>
@@ -508,7 +555,10 @@
         {:else if shown.length === 0}
           <p class="muted pad">{t("q.noMatch")}</p>
         {/if}
-        {#each listed as { q, child, orphan, kids, folded } (q.pool + q.id)}
+        {#each entries as { head, k, label, count, shut, q, child, orphan, kids, folded } (head ? `group ${k}` : q.pool + q.id)}
+          {#if head}
+            <GroupHead {label} {count} {shut} ontoggle={() => toggleGroup(k)} />
+          {:else}
           <div class="q-row-wrap">
           <button id={`q-${q.pool}-${q.id}`} class="q-row" class:variant-row={child} class:retired={q.status === "retired"} class:on={selectedRow === q} role="option" aria-selected={selectedRow === q} onclick={() => show(q)}>
             <span class="q-row-head">
@@ -532,6 +582,7 @@
               aria-label={t(folded ? "q.unfold" : "q.fold", { n: kids })} onclick={() => toggleVariants(q)}><Icon name="chevron" /></button>
           {/if}
           </div>
+          {/if}
         {/each}
       </div>
       <div class="q-preview-pane">

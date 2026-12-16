@@ -23,6 +23,8 @@
   import Dialog from "../components/Dialog.svelte";
   import QuestionPreview from "../components/QuestionPreview.svelte";
   import ContextMenu from "../components/ContextMenu.svelte";
+  import GroupHead from "../components/GroupHead.svelte";
+  import { groupRows, groupings, keepGrouping, readGrouping } from "../lib/grouping.js";
   import { sheet } from "../lib/sheet.svelte.js";
 
   // The exams of the current module, and putting one together by hand: its questions in order, with points.
@@ -66,6 +68,7 @@
       brief = kept.brief ?? false;
       compact = kept.compact ?? false;
       hideAdded = kept.hideAdded ?? false;
+      pickerShut = kept.pickerShut ?? [];
       if (kept.open && exams.some((e) => e.path === kept.open)) await openExam(kept.open);
     } catch (err) {
       showToast(errorText(err));
@@ -883,6 +886,32 @@
   );
   const hiddenAdded = $derived(hideAdded ? candidates.filter((q) => inExam.has(key(q.pool, q.id))).length : 0);
   const pickable = $derived(hideAdded ? candidates.filter((q) => !inExam.has(key(q.pool, q.id))) : candidates);
+  // The questions to add, grouped like those on the Questions page; folded groups are kept per module.
+  let pickerGroupBy = $state(readGrouping("picker"));
+  $effect(() => keepGrouping("picker", pickerGroupBy));
+  let pickerShut = $state([]);
+  const pickerGroupOptions = $derived(groupings(["concept", "type", "level", "time", "status", "use", "pool"],
+    new Set(questions.map((q) => q.pool)).size));
+  const pickerGroups = $derived(groupRows(pickable, pickerGroupBy, t));
+  const pickerGroupKey = (g) => `${pickerGroupBy}:${g.key}`;
+  const pickerEntries = $derived(pickerGroups
+    ? pickerGroups.flatMap((g) => {
+      const shut = pickerShut.includes(pickerGroupKey(g));
+      return [{ head: true, k: pickerGroupKey(g), label: g.label, count: g.rows.length, shut }, ...(shut ? [] : g.rows.map((q) => ({ q })))];
+    })
+    : pickable.map((q) => ({ q })));
+  const pickerAllShut = $derived(Boolean(pickerGroups?.length) && pickerGroups.every((g) => pickerShut.includes(pickerGroupKey(g))));
+  function keepPickerShut(list) {
+    pickerShut = list;
+    remember("exams", modulePath, { pickerShut: list });
+  }
+  function togglePickerGroup(k) {
+    keepPickerShut(pickerShut.includes(k) ? pickerShut.filter((s) => s !== k) : [...pickerShut, k]);
+  }
+  function toggleAllPickerGroups() {
+    const keys = (pickerGroups ?? []).map(pickerGroupKey);
+    keepPickerShut(pickerAllShut ? pickerShut.filter((s) => !keys.includes(s)) : [...new Set([...pickerShut, ...keys])]);
+  }
   const pickerConcepts = $derived(
     [...new Map(questions.filter((q) => anyOf(filter.pool, (v) => q.pool === v)).map((q) => [q.concept, q.concept_name])).entries()]
       .sort((a, b) => a[1].localeCompare(b[1])),
@@ -1104,9 +1133,25 @@
               <label class="check-line picker-hide" title={t("exams.hideAddedHint")}>
                 <input type="checkbox" checked={hideAdded} onchange={(e) => setHideAdded(e.currentTarget.checked)} />{t("exams.hideAdded")}</label>
             </div>
+            <div class="picker-group">
+              <label class="sort group-by">
+                <span>{t("group.label")}</span>
+                <select class="select select-small" bind:value={pickerGroupBy}>
+                  {#each pickerGroupOptions as key}<option value={key}>{t(`group.by.${key}`)}</option>{/each}
+                </select>
+              </label>
+              {#if pickerGroups?.length}
+                <button class="icon-btn small-icon" title={t(pickerAllShut ? "group.openAll" : "group.closeAll")}
+                  aria-label={t(pickerAllShut ? "group.openAll" : "group.closeAll")} onclick={toggleAllPickerGroups}><Icon name={pickerAllShut ? "unfold" : "fold"} /></button>
+              {/if}
+            </div>
           </div>
           <div class="picker-list">
-            {#each pickable as q (q.pool + q.id)}
+            {#each pickerEntries as entry (entry.head ? `group ${entry.k}` : entry.q.pool + entry.q.id)}
+              {#if entry.head}
+                <GroupHead label={entry.label} count={entry.count} shut={entry.shut} ontoggle={() => togglePickerGroup(entry.k)} />
+              {:else}
+              {@const q = entry.q}
               {@const added = inExam.has(key(q.pool, q.id))}
               {@const rowKey = key(q.pool, q.id)}
               {@const shown = chosenKey === rowKey ? rendered[rowKey] : null}
@@ -1142,6 +1187,7 @@
                   <button class="icon-btn small-icon picker-add" title={t("exams.add")} aria-label={t("exams.add")} disabled={locked} onclick={() => add(q)}><Icon name="plus" /></button>
                 {/if}
               </div>
+              {/if}
             {/each}
           </div>
         </section>
