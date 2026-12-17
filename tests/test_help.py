@@ -23,7 +23,7 @@ def test_every_page_has_help_in_both_languages_with_the_same_steps():
     pages = _pages()
     app = (FRONTEND / "App.svelte").read_text(encoding="utf-8")
     routes = set(re.findall(r'"(/[a-z]+)": [A-Z]', app))
-    assert set(pages) == routes and len(routes) == 5
+    assert set(pages) == routes and len(routes) == 6
     for path, languages in pages.items():
         assert set(languages) == {"de", "en"}, path
         assert languages["de"] and languages["de"] == languages["en"], path

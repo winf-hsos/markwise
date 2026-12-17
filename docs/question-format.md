@@ -43,6 +43,7 @@ status: draft              # draft | released | piloted | retired; only released
 exam: true                 # may be used in an exam; without the field: true
 quiz: false                # may be used in quizzes (the practice platform and the live quiz of Classroom Live); without the field: false
 variant_of: cs-001         # exam variants only (id cs-001-v1, cs-001-v2 …): the quiz question they vary
+vignette: cs-vig-001       # optional: the vignette (situation, case, scenario) the question refers to
 released_by: [Examiner A, Examiner B]   # the examiners who released it; releasing makes a draft released
 created_by: Examiner A     # written by Markwise: who created the question, and when
 created_at: 2026-10-24
@@ -112,11 +113,39 @@ Markwise notes who created a question and who changed it last, with the name fro
 
 Fields Markwise does not know stay in the file when Markwise saves it, together with comments and the layout of the untouched parts.
 
+## Vignettes
+
+A vignette describes a situation, a case or a scenario that several questions refer to. It is a file of its own in
+the pool's `vignettes` folder, named after its identifier, and a question names it in its optional field
+`vignette`. Questions without the field stay as they are, so a pool without a `vignettes` folder is fine.
+
+```yaml
+# vignettes/cs-vig-001.yaml
+id: cs-vig-001
+title: {de: "Der Online-Shop", en: "The online shop"}
+time_seconds: 120          # how long reading it takes; an exam counts it once, however many of its questions it asks
+created_by: Examiner A
+created_at: 2026-12-17
+text:
+  de: |
+    Ein kleiner Online-Shop verkauft …
+  en: |
+    A small online shop sells …
+# image, images, image_columns, code and code_language as in a question
+```
+
+A vignette has no points, no status and no release of its own: only its questions are released and scored, and a
+change to the vignette reaches released questions without a new release. In an exam its questions stand together
+as a block where the first of them stands; the booklet prints the vignette once, in a grey box right before them,
+with a line saying which questions it belongs to, and shuffling moves the block as one unit while keeping its order.
+With an answer sheet the vignette stands in the question booklet. A vignette that questions still refer to cannot
+be deleted. Freezing an exam copies its vignettes along with its questions.
+
 ## Checks
 
 `markwise check <pool>` reports errors (the question cannot be used), warnings (it should be looked at) and notes (worth knowing):
 
-- errors: required fields missing or of the wrong kind, identifier differs from the file name, concept differs from the folder or is unknown, a language missing, too few or too many options, duplicate option ids, the number of correct options does not fit the type, image file missing, `variant_of` pointing to a missing question or another concept, a question meant neither for exams nor for quizzes (`no_use`), duplicate identifiers;
+- errors: required fields missing or of the wrong kind, identifier differs from the file name, concept differs from the folder or is unknown, a language missing, too few or too many options, duplicate option ids, the number of correct options does not fit the type, image file missing, `variant_of` pointing to a missing question or another concept, `vignette` naming a vignette the pool does not have (`vignette_missing`), a question meant neither for exams nor for quizzes (`no_use`), duplicate identifiers;
 - errors also: a time outside 5 seconds to one hour;
 - warnings: an option much longer than the others (it may give itself away), an expected answer missing in a language; the feedback on an option is optional and never reported;
 - notes: a question without a time, a quiz question without an exam variant (`quiz` true and `exam` false, `no_variant`), two or three options in a question not meant for exams (`option_count_quiz`), a labelling question meant for quizzes, which show choice questions only (`label_quiz`), a concept without questions.
@@ -124,6 +153,8 @@ Fields Markwise does not know stay in the file when Markwise saves it, together 
 Whether a question is released is not part of this check, because a draft is a normal state in a pool. An exam checks it for every question it holds: a question that is not released yet is an error there (`exam_not_released`), so that the exam can be neither printed nor frozen, and a question not meant for exams is a warning (`exam_not_for_exams`).
 
 Retired questions only have to stay readable.
+
+A vignette needs a text in every language of the pool (`vignette_text_missing`, an error) and should have a title in each (`vignette_title_missing`, a warning); its figures must exist. In an exam, a vignette without text in the exam's language is an error (`exam_vignette_language`), and a question standing apart from the others of its vignette is a warning (`exam_vignette_split`), which Markwise itself avoids by keeping them together.
 
 ## Importing the earlier YAML format
 

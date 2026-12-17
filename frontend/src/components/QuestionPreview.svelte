@@ -23,7 +23,7 @@
   // question comes from, each setting changed in place. `quizzes` lists the pool's quiz questions for the
   // choice which one a variant varies, and `fresh` opens the text of a question just created for typing.
   let { question, variants = [], compact = false, onopen, onedit, onaction, me = "", lifecycle = true, language = null,
-    editable = false, onchange, details = $bindable(false), quizzes = [], fresh = false, onmove } = $props();
+    editable = false, onchange, details = $bindable(false), quizzes = [], fresh = false, onmove, onvignette } = $props();
 
   // A variant shows the settings it inherits from its parent where it sets none of its own.
   const data = $derived.by(() => {
@@ -140,6 +140,13 @@
     ...inheritChip("level", (v) => t(`level.${v}`)),
   ]);
   const useOptions = ["exam", "quiz", "both"].map((v) => ({ value: v, label: t(`use.${v}`) }));
+  // The vignette the question refers to: shown above its text, chosen from the vignettes of its pool.
+  const scene = $derived(question.vignette ?? null);
+  const sceneTitle = $derived(scene?.missing ? scene.id : pick(scene?.data?.title) || scene?.id || "");
+  const vignetteOptions = $derived([
+    { value: null, label: t("vig.noneChosen") },
+    ...(question.vignettes ?? []).map((v) => ({ value: v.id, label: v.title })),
+  ]);
   const USES = { exam: { exam: true, quiz: false }, quiz: { exam: false, quiz: true }, both: { exam: true, quiz: true } };
   const inheritedNote = (key) => (isInherited(key) ? t("edit.inherited", { id: parentId }) : "");
 
@@ -202,6 +209,11 @@
         {/if}
         <TagPick label={t(useKey(question.data))} heading={t("edit.use")} hint={t("pick.hint")} value={useOf(question.data)}
           options={useOptions} onchoose={(use) => save(USES[use])} />
+        {#if scene || question.vignettes?.length}
+          <TagPick label={scene ? t("vig.tag", { title: sceneTitle }) : t("vig.noneTag")} faint={!scene} heading={t("vig.label")}
+            hint={t("vig.pickHint")} value={question.data.vignette ?? null} options={vignetteOptions}
+            onchoose={(vignette) => save({ vignette: vignette ?? "" })} />
+        {/if}
       {:else}
         <span class="tag">{t(`type.${data.type}`)}</span>
         {#if data.level}<span class="tag">{t(`level.${data.level}`)}</span>{/if}
@@ -244,6 +256,30 @@
   {#if retired}<p class="form-info retired-note">{t("life.retiredBanner")}</p>{/if}
 
   {#if data.variant_of}<p class="variant-note">{t("q.variantOf", { id: data.variant_of })}</p>{/if}
+
+  {#if scene}
+    <aside class="vignette-box" class:missing={scene.missing}>
+      <div class="vignette-box-head">
+        <Icon name="vignette" /><b>{sceneTitle}</b>
+        {#if !scene.missing && onvignette}
+          <button class="btn btn-small ghost" onclick={() => onvignette(scene.id)}><Icon name="edit" />{t("vig.edit")}</button>
+        {/if}
+      </div>
+      {#if scene.missing}
+        <p class="muted small">{t("vig.missing", { id: scene.id })}</p>
+      {:else}
+        <div class="vignette-box-text">{@html inline(pick(scene.data.text))}</div>
+        {#if scene.figures?.length}
+          <div class="figures" style="--columns: {scene.figures.length > 1 ? scene.image_columns ?? 1 : 1}">
+            {#each scene.figures as f (f.name)}
+              <figure class="figure">{#if f.data}<img src={f.data} alt={t("q.image")} />{:else}<span class="missing-figure">{f.name}</span>{/if}</figure>
+            {/each}
+          </div>
+        {/if}
+        {#if pick(scene.data.code)}<pre class="code-block hljs"><code>{@html highlight(pick(scene.data.code), scene.data.code_language)}</code></pre>{/if}
+      {/if}
+    </aside>
+  {/if}
 
   {#if can}
     <div data-tour="q-stem"><InlineText class="stem" value={pick(question.data.stem)} placeholder={t("sheet.stem")} label={t("sheet.stem")} opened={fresh} onsave={(v) => setText("stem", v)} /></div>

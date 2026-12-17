@@ -24,6 +24,9 @@ const GROUPINGS = {
   time: { key: (q) => timeBucket(q.time_seconds), label: (k, t) => bucketLabel(k, t), rank: ranked(TIME_BUCKETS) },
   findings: { key: findingsOf, label: (k, t) => t(`q.findings.${k}`), rank: ranked(FINDINGS) },
   pool: { key: (q) => q.pool, label: (k, t, rows) => rows[0].pool_name || k, rank: null },
+  // questions without a vignette come last
+  vignette: { key: (q) => (q.vignette ? `${q.pool}|${q.vignette}` : ""),
+    label: (k, t, rows) => (k ? rows[0].vignette_title || rows[0].vignette : t("group.noVignette")), rank: (k) => (k ? 0 : 1) },
 };
 
 // The groupings a list offers, in the order of its menu; "pool" only where the module has several pools.

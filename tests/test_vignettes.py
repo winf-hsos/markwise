@@ -139,3 +139,25 @@ def test_freezing_takes_the_vignette_along(setup):
     assert any(path.parent.name == "vignettes" and path.stem == vid for path in report.files)
     frozen_pool = exam.open_pool(module, exam.questions[0].pool)
     assert frozen_pool.has_vignette(vid)
+
+
+def test_the_window_creates_saves_and_lists_vignettes(setup):
+    from markwise.app.api import Api
+
+    module, pool, vid = setup
+    api = Api()
+    made = api.create_vignette(str(pool.root), "Werkstatt", "de")["data"]
+    assert made["data"]["title"]["de"] == "Werkstatt" and made["questions"] == []
+    saved = api.save_vignette(str(pool.root), made["id"], {"text": {"de": "Eine Werkstatt.", "en": "A workshop."}},
+                              made["mtime_ns"])["data"]
+    assert saved["changed"] and saved["vignette"]["data"]["text"]["en"] == "A workshop."
+    # a new question started from the vignette refers to it
+    question = api.create_question(str(pool.root), "colours", "single", None, made["id"])["data"]
+    assert question["data"]["vignette"] == made["id"] and question["vignette"]["id"] == made["id"]
+    listed = api.list_questions(str(module.root))["data"]
+    assert {v["id"] for v in listed["vignettes"]} == {vid, made["id"]}
+    assert next(q for q in listed["questions"] if q["id"] == question["id"])["vignette_title"] == "Werkstatt"
+    assert api.delete_vignette(str(pool.root), made["id"])["code"] == "vignette_in_use"
+    # the exam page reads the vignette with the question, in the exam's language
+    items = api.exam_items("en", [{"pool": str(pool.root), "id": question["id"]}])["data"]
+    assert items["items"][0]["vignette"]["text"] == "A workshop." and "vignette_many" in items["words"]

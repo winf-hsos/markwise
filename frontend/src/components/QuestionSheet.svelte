@@ -15,7 +15,7 @@
   // question, `quizzes` the quiz questions of its pool, `language` the language to show first, and `fresh`
   // opens the text of a question just created for typing.
   let { question = $bindable(), saving = $bindable(0), variants = [], quizzes = [], language = null, fresh = false,
-    onchanged, onvariant, ondeleted } = $props();
+    onchanged, onvariant, ondeleted, onvignette } = $props();
 
   let queue = Promise.resolve();
   let later = null;
@@ -123,5 +123,5 @@
   }
 </script>
 
-<QuestionPreview {question} {variants} {quizzes} {language} {fresh} me={sheet.me} editable onchange={saveFields}
+<QuestionPreview {onvignette} {question} {variants} {quizzes} {language} {fresh} me={sheet.me} editable onchange={saveFields}
   bind:details={() => sheet.details, setDetails} onopen={openFile} onaction={act} onmove={move} />

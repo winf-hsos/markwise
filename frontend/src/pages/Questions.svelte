@@ -41,7 +41,7 @@
   let shutGroups = $state([]); // groups folded away, as "grouping:key"
 
   // Every filter but the search is a list: several values of one filter count as "or", the filters as "and".
-  const blank = { search: "", pool: [], concept: [], level: [], status: [], type: [], use: [], findings: [], time: [] };
+  const blank = { search: "", pool: [], concept: [], level: [], status: [], type: [], use: [], findings: [], time: [], vignette: [] };
   let filter = $state(normalized({}));
 
   // Filters remembered or handed over as single values, from before they took several, become lists.
@@ -91,6 +91,10 @@
     pending.newQuestion = null;
     restoredFor = ""; // remember nothing until the remembered state is back, or a half-done restore overwrites it
     await ensureQuestions(modulePath);
+    if (pending.openQuestion) {
+      selected = pending.openQuestion; // another page asked for one question
+      pending.openQuestion = null;
+    }
     if (selected) await show(selected);
     await tick();
     if (listPane && kept.scroll && !wanted) listPane.scrollTop = kept.scroll;
@@ -105,10 +109,15 @@
   $effect(() => {
     const wanted = pending.questionsFilter;
     const create = pending.newQuestion;
-    if (!wanted && !create) return;
+    const opening = pending.openQuestion;
+    if (!wanted && !create && !opening) return;
     untrack(() => {
       if (restoredFor !== modulePath) return; // restore() takes it up
       if (wanted) filter = normalized(wanted);
+      if (opening) {
+        pending.openQuestion = null;
+        show(opening);
+      }
       if (create) {
         newPreset = create;
         newOpen = true;
@@ -146,6 +155,7 @@
         any(filter.use, (v) => (v === "quiz" ? q.quiz : q.exam)) &&
         any(filter.findings, (v) => (v === "errors" ? q.errors > 0 : v === "warnings" ? q.warnings > 0 : !q.errors && !q.warnings)) &&
         any(filter.time, (v) => timeBucket(q.time_seconds) === v) &&
+        any(filter.vignette, (v) => (v === "" ? !q.vignette : q.vignette === v)) &&
         words.every((w) => q.search.includes(w)),
     ),
   );
@@ -264,7 +274,8 @@
   // all at once. A variant stays below its question, in that question's group.
   let groupBy = $state(readGrouping("questions"));
   $effect(() => keepGrouping("questions", groupBy));
-  const groupOptions = $derived(groupings(["concept", "type", "level", "status", "use", "time", "findings", "pool"], pools.length));
+  const groupOptions = $derived(groupings(["concept", "vignette", "type", "level", "status", "use", "time", "findings", "pool"], pools.length)
+    .filter((key) => key !== "vignette" || store.vignettes?.length));
   const blocks = $derived.by(() => {
     const result = new Map();
     let last = null;
@@ -502,6 +513,11 @@
           options={[{ value: "errors", label: t("q.findings.errors") }, { value: "warnings", label: t("q.findings.warnings") }, { value: "none", label: t("q.findings.none") }]} />
         <MultiSelect bind:selected={filter.time} label={t("filter.time")} allLabel={t("q.all.times")}
           options={TIME_BUCKETS.map((v) => ({ value: v, label: bucketLabel(v, t) }))} />
+        {#if store.vignettes?.length || filter.vignette.length}
+          <MultiSelect bind:selected={filter.vignette} label={t("vig.label")} allLabel={t("q.all.vignettes")}
+            options={[{ value: "", label: t("group.noVignette") },
+              ...(store.vignettes ?? []).map((v) => ({ value: v.id, label: v.titles?.[listLanguage] || v.title }))]} />
+        {/if}
       </div>
       <div class="q-count" data-tour="q-count">
         <span>{filtered ? t("q.count", { shown: shown.length, total: questions.length }) : t("q.countAll", { total: questions.length })}{#if hidden}{", "}<button
@@ -574,6 +590,7 @@
               {#if q.status === "released"}<span class="status-mark" title={t("status.released")}><Icon name="check" /></span>{/if}
               {#if q.status === "retired"}<span class="tag">{t("status.retired")}</span>{/if}
               {#if q.quiz}<span class="tag">{q.exam ? t("use.both") : t("use.quiz")}</span>{/if}
+              {#if q.vignette && groupBy !== "vignette"}<span class="vignette-mark" title={t("vig.ofQuestion", { title: q.vignette_title })}><Icon name="vignette" /></span>{/if}
             </span>
             <span class="q-stem">{q.unreadable ? t("q.unreadable") : q.stems?.[listLanguage] ?? q.stem}</span>
           </button>
@@ -594,6 +611,7 @@
             {#if saving}<span class="hint">{t("sheet.saving")}</span>{/if}
           </div>
           <QuestionSheet bind:question={detail} bind:saving variants={selectedRow.variants} {quizzes}
+            onvignette={(id) => { pending.vignette = { pool: detail.pool, id }; location.hash = "#/vignettes"; }}
             fresh={fresh === rowKey(detail)} onchanged={load} onvariant={variantCreated} ondeleted={deleted} />
         {:else}
           <div class="empty quiet"><p>{t("q.select")}</p></div>

@@ -200,6 +200,14 @@ markwise concept add "D:\Teaching\Statistics\pool" "Korrelation und Regression" 
 markwise concept edit "D:\Teaching\Statistics\pool" regression --name "Lineare Regression"
 ```
 
+### Vignettes
+
+A **vignette** describes a situation, a case or a scenario that several questions refer to, in text and, if needed, figures and code. The **Vignettes** page in the side menu lists the vignettes of the current module's pools with the number of their questions; **New vignette** asks for the pool and a title, and the vignette opens on the right to be written in place like a question: title and text with a click, figures and code through **Attach**, the reading time in its heading. Below it stand the questions that refer to it; a click opens one of them on the Questions page, **Show questions** opens the list filtered to the vignette, and **New question** starts a question that refers to it. A vignette has no points and no release of its own; when released questions refer to it, a note says that a change reaches them without a new release. One that questions still refer to cannot be deleted.
+
+A question gets its vignette in its heading on the Questions page (**Vignette: …**, or **no vignette**), and shows it in a grey box above its text, with **Edit vignette**. Questions without a vignette stay as they are. The question list can be filtered and grouped by vignette.
+
+In an exam, the questions of a vignette always stand together, as a block where the first of them stands: adding another of its questions puts it behind the others, and the menu of such a question offers **Add all questions of this vignette**. The exam shows the vignette before the block with "Zu den Aufgaben 3–5", the booklet prints it once in a grey box right before its questions, and shuffling moves the block as one unit while keeping its order. Its reading time counts once towards the exam's time. The file format is in [docs/question-format.md](docs/question-format.md#vignettes).
+
 ### Figures, code and the check with AI
 
 These sit in the details below a question, on the Questions page and when a question is opened from an exam alike; there is one way of changing a question in Markwise.
@@ -283,7 +291,7 @@ Below the settings of an exam is its **blueprint**: one row per concept, each wi
 - **Each booklet**: every booklet has its own order.
 - **Options only**: the questions keep their order, only the options are shuffled per booklet.
 
-Questions are shuffled only within their section, so that Part A stays before Part B. The options of a question are shuffled and lettered a, b, c in the order they are printed, unless the question sets "Don't shuffle the options" in its details (for options such as "all of the above"). The order is fixed by a seed in `exam.toml`, so that printing again gives the same booklets.
+Questions are shuffled only within their section, so that Part A stays before Part B, and the questions of a vignette move as one block behind their vignette. The options of a question are shuffled and lettered a, b, c in the order they are printed, unless the question sets "Don't shuffle the options" in its details (for options such as "all of the above"). The order is fixed by a seed in `exam.toml`, so that printing again gives the same booklets.
 
 **Participants** reads the participant list from the examination system's export, a CSV, tab-separated text or Excel file, such as the exam registrations HISinOne exports as `…-Prüfungsleistung.txt`; lines above the column headings, like the exam number and title HISinOne puts first, are skipped, and a middle name is added to the first name. Markwise guesses which columns hold the student number, last and first name, or the whole name in one column ("Doe, Jane" is split at the comma), shows the first rows as it reads them, and remembers the choice per module. The list is saved as `Teilnehmende.csv` (`Participants.csv` in English) in the exam folder, never anywhere else. Booklets are numbered in the order of the names; reading a newer export later keeps everyone's booklet number, gives new names the next numbers and drops those no longer listed. **Remove list** makes the booklets anonymous again.
 

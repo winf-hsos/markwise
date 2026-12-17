@@ -318,9 +318,10 @@ class Api:
             os.startfile(target)  # noqa: S606 (a question file inside an opened pool)
 
     @_answer
-    def create_question(self, pool_path: str, concept: str, qtype: str, new_concept: dict | None = None) -> dict:
+    def create_question(self, pool_path: str, concept: str, qtype: str, new_concept: dict | None = None,
+                        vignette: str = "") -> dict:
         """A new question from the template of its type, in an existing concept or in a new one given by
-        name and short description (its identifier is made from the name)."""
+        name and short description (its identifier is made from the name), referring to `vignette` if given."""
         pool = Pool.open(pool_path)
         if qtype not in TYPES:
             raise Refusal("type_unknown", f"unknown type {qtype!r}")
@@ -329,6 +330,8 @@ class Api:
         if concept not in pool.concepts():
             raise Refusal("concept_unknown", f"the pool has no concept {concept}", concept=concept)
         question = pool.new_question(concept, qtype)
+        if vignette and pool.has_vignette(vignette):
+            editing.save(pool, question.id, {"vignette": vignette})
         return catalog.detail(pool, question.id)
 
     @staticmethod
@@ -835,10 +838,16 @@ class Api:
                 "labels": [label["id"] for label in item.labels],
                 "answers": {label["id"]: label["answer"] for label in item.labels}, "expected": item.expected,
                 "figures": [{"name": path.name, "data": catalog.data_url(path)} for path in item.figures],
+                "vignette": {"id": item.vignette.id, "title": item.vignette.title, "text": item.vignette.text,
+                             "code": item.vignette.code, "code_language": item.vignette.code_language,
+                             "image_columns": item.vignette.image_columns,
+                             "figures": [{"name": path.name, "data": catalog.data_url(path)} for path in item.vignette.figures]}
+                            if item.vignette else None,
             })
         words = booklet.WORDS[lang]
         return {"items": items, "words": {k: words[k] for k in ("question", "point", "points", "single", "multiple",
-                                                                 "labels", "examiners_only", "expected")}}
+                                                                 "labels", "examiners_only", "expected", "vignette_one",
+                                                                 "vignette_many")}}
 
     @_answer
     def open_preview(self, exam_path: str) -> str:

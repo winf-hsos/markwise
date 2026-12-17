@@ -1218,3 +1218,28 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .update-saved { display: flex; gap: 10px; padding: 10px 14px; border-radius: var(--radius-m); background: var(--green-soft, var(--surface)); font-size: 13px; }
 .update-saved > svg { flex: none; width: 18px; height: 18px; stroke: var(--green, currentColor); }
 .update-saved b { display: block; }
+
+/* --- vignettes: a situation several questions refer to --------------------------------------------- */
+.vignette-box {
+  margin: 0 0 14px;
+  padding: 10px 14px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.vignette-box.missing { border-color: var(--warn, #c90); }
+.vignette-box-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.vignette-box-head svg { width: 16px; height: 16px; opacity: 0.7; stroke: currentColor; flex: none; }
+.vignette-box-head .btn { margin-left: auto; }
+.vignette-box-head .muted { margin-left: auto; }
+.vignette-box-text { line-height: 1.5; }
+.exam-vignette { list-style: none; }
+.exam-vignette .vignette-box { margin: 6px 0 2px; }
+.vignette-mark { display: inline-flex; opacity: 0.6; }
+.vignette-mark svg { width: 15px; height: 15px; stroke: currentColor; }
+.vignette-sheet .vignette-title { font-weight: 600; font-size: 1.1em; margin-bottom: 6px; }
+.vignette-released { margin-bottom: 10px; }
+.vignette-questions { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }
+.vignette-questions li { display: flex; align-items: center; gap: 8px; }
+.vignette-questions .link-btn { display: flex; gap: 8px; text-align: left; min-width: 0; }
+.vignette-questions .link-btn .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

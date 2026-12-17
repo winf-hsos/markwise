@@ -10,6 +10,7 @@
     ["/modules", "nav.modules", "modules"],
     ["/concepts", "nav.concepts", "concepts"],
     ["/questions", "nav.questions", "questions"],
+    ["/vignettes", "nav.vignettes", "vignette"],
     ["/exams", "nav.exams", "exams"],
   ];
 </script>

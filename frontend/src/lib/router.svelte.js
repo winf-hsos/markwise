@@ -1,9 +1,9 @@
-// Hash routes: #/modules, #/concepts, #/questions, #/exams, #/settings. Without a hash, Markwise opens on the
+// Hash routes: #/modules, #/concepts, #/questions, #/vignettes, #/exams, #/settings. Without a hash, Markwise opens on the
 // page the person was on last.
 
 import { lastRoute, rememberRoute } from "./viewstate.svelte.js";
 
-export const ROUTES = ["/modules", "/concepts", "/questions", "/exams", "/settings"];
+export const ROUTES = ["/modules", "/concepts", "/questions", "/vignettes", "/exams", "/settings"];
 
 function current() {
   const path = location.hash.replace(/^#/, "") || lastRoute() || "";

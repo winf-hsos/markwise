@@ -18,6 +18,8 @@
   const usable = $derived(pools.filter((p) => p.exists));
   const chosen = $derived(usable.find((p) => p.path === pool) ?? usable[0]);
   const isNew = $derived(concept === "__new");
+  // a question started from a vignette refers to it, as long as it goes into the vignette's pool
+  const vignette = $derived(preset.vignette && chosen?.path === preset.pool ? preset.vignette : "");
 
   $effect(() => {
     if (open) {
@@ -36,8 +38,8 @@
     error = "";
     try {
       const detail = isNew
-        ? await call("create_question", chosen.path, "", type, { name: conceptName, description: conceptDescription })
-        : await call("create_question", chosen.path, concept, type);
+        ? await call("create_question", chosen.path, "", type, { name: conceptName, description: conceptDescription }, vignette)
+        : await call("create_question", chosen.path, concept, type, null, vignette);
       open = false;
       oncreated?.(detail);
     } catch (err) {
@@ -48,7 +50,7 @@
   }
 </script>
 
-<Dialog bind:open title={t("newQ.title")}>
+<Dialog bind:open title={t("newQ.title")} lead={vignette ? t("newQ.forVignette", { id: vignette }) : ""}>
   <form id="new-question" class="form" onsubmit={create} oninput={() => (error = "")}>
     {#if usable.length > 1}
       <label class="field">

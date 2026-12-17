@@ -5,7 +5,7 @@ import { call } from "./api.js";
 // pages keep showing what they have. `version` counts the readings, for pages that derive their own data.
 
 const cache = $state({}); // module path -> { pools, questions, loaded, loading, error, version }
-const EMPTY = Object.freeze({ pools: [], questions: [], loaded: false, loading: false, error: null, version: 0 });
+const EMPTY = Object.freeze({ pools: [], questions: [], vignettes: [], loaded: false, loading: false, error: null, version: 0 });
 const running = new Map(); // module path -> the reading under way
 const again = new Set(); // modules changed while being read: read once more afterwards
 
@@ -15,7 +15,7 @@ export function questionsOf(module) {
 }
 
 function entry(module) {
-  cache[module] ??= { pools: [], questions: [], loaded: false, loading: false, error: null, version: 0 };
+  cache[module] ??= { pools: [], questions: [], vignettes: [], loaded: false, loading: false, error: null, version: 0 };
   return cache[module];
 }
 
@@ -39,6 +39,7 @@ export function refreshQuestions(module) {
     .then((result) => {
       state.pools = result.pools;
       state.questions = result.questions;
+      state.vignettes = result.vignettes ?? [];
       state.loaded = true;
       state.error = null;
       state.version += 1;

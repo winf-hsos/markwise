@@ -130,7 +130,26 @@
   });
   const asked = $derived(entries.filter((e) => e.kind === "question"));
   const inExam = $derived(new Set(asked.map((e) => e.k)));
-  const seconds = $derived(asked.reduce((sum, e) => sum + (e.row?.time_seconds ?? 0), 0));
+  // Vignettes: a block of questions referring to the same situation, which the booklet prints once before them.
+  const sceneOf = (e) => (e?.row?.vignette ? `${e.pool}|${e.row.vignette}` : null);
+  const sceneStarts = $derived.by(() => {
+    const out = {}; // the key of the block's first question -> the numbers of its questions
+    let open = null;
+    for (const e of asked) {
+      const scene = sceneOf(e);
+      if (scene && open && open.scene === scene) open.numbers.push(e.number);
+      else open = scene ? (out[e.k] = { scene, numbers: [e.number] }) : null;
+    }
+    return out;
+  });
+  const sceneRows = $derived(new Map((store.vignettes ?? []).map((v) => [`${v.pool}|${v.id}`, v])));
+  // a vignette is read once, however many of its questions the exam asks
+  const sceneSeconds = $derived([...new Set(asked.map(sceneOf).filter(Boolean))]
+    .reduce((sum, s) => sum + (sceneRows.get(s)?.time_seconds ?? 0), 0));
+  const seconds = $derived(asked.reduce((sum, e) => sum + (e.row?.time_seconds ?? 0), 0) + sceneSeconds);
+  const refersTo = (numbers) => (numbers.length === 1
+    ? (printWords?.vignette_one ?? "{n}").replace("{n}", numbers[0])
+    : (printWords?.vignette_many ?? "{first}–{last}").replace("{first}", numbers[0]).replace("{last}", numbers.at(-1)));
   const withoutTime = $derived(asked.filter((e) => e.row && e.row.time_seconds == null).length);
   const points = $derived(asked.reduce((sum, e) => sum + Number(e.points || 0), 0));
   // Points and time of each section, from its questions up to the next section.
@@ -244,6 +263,22 @@
     list.splice(start < 0 || next < 0 ? list.length : next, 0, entry);
     current.entries = list;
     save({ entries: plainEntries(list) });
+  }
+
+  // The questions of the pools that refer to the same vignette as a row, in the order of their identifiers.
+  const siblings = (row) => questions.filter((q) => q.pool === row.pool && q.vignette === row.vignette && q.status !== "retired")
+    .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  // Several questions at once, like `add` one by one; the core puts them behind the others of their vignette.
+  function addMany(list) {
+    if (guard() || !list.length) return;
+    const entries2 = [...current.entries];
+    const start = filling ? entries.findIndex((e) => e.k === filling.k) : -1;
+    const next = start < 0 ? -1 : entries.findIndex((e, i) => i > start && e.kind === "section");
+    entries2.splice(start < 0 || next < 0 ? entries2.length : next, 0,
+      ...list.map((row) => ({ pool: row.pool, id: row.id, points: suggest(row.time_seconds) })));
+    current.entries = entries2;
+    save({ entries: plainEntries(entries2) });
+    showToast(t("vig.added", { n: list.length }));
   }
 
   function removeRow(row) {
@@ -813,6 +848,11 @@
     items.push(inside
       ? { label: t("exams.remove"), icon: "trash", danger: true, disabled: locked, onclick: () => removeAt(entryIndex) }
       : { label: t("exams.add"), icon: "plus", disabled: locked || !row, onclick: () => add(row) });
+    if (row?.vignette) {
+      const others = siblings(row).filter((q) => !inExam.has(key(q.pool, q.id)));
+      items.push({ label: t("vig.addAll", { n: others.length }), icon: "vignette", disabled: locked || !others.length,
+        title: t("vig.addAllHint", { title: row.vignette_title }), onclick: () => addMany(others) });
+    }
     return items;
   }
 
@@ -890,8 +930,8 @@
   let pickerGroupBy = $state(readGrouping("picker"));
   $effect(() => keepGrouping("picker", pickerGroupBy));
   let pickerShut = $state([]);
-  const pickerGroupOptions = $derived(groupings(["concept", "type", "level", "time", "status", "use", "pool"],
-    new Set(questions.map((q) => q.pool)).size));
+  const pickerGroupOptions = $derived(groupings(["concept", "vignette", "type", "level", "time", "status", "use", "pool"],
+    new Set(questions.map((q) => q.pool)).size).filter((k) => k !== "vignette" || store.vignettes?.length));
   const pickerGroups = $derived(groupRows(pickable, pickerGroupBy, t));
   const pickerGroupKey = (g) => `${pickerGroupBy}:${g.key}`;
   const pickerEntries = $derived(pickerGroups
@@ -1173,6 +1213,7 @@
                     {#if q.errors}<span class="tag red"><i class="dot"></i>{q.errors} {t("sev.error")}</span>{/if}
                     {#if q.status === "draft"}<span class="tag warn" title={t("exams.draftHint")}>{t("status.draft")}</span>{/if}
                     {#if q.time_seconds}<span class="tag">{formatTime(q.time_seconds)}</span>{/if}
+                    {#if q.vignette && pickerGroupBy !== "vignette"}<span class="vignette-mark" title={t("vig.ofQuestion", { title: q.vignette_title })}><Icon name="vignette" /></span>{/if}
                     {#if untranslated(q)}<span class="tag warn" title={t("exams.noLangHint")}>{t("exams.noLang", { lang: current.language.toUpperCase() })}</span>{/if}
                   </div>
                   {#if shown && !shown.missing}
@@ -1277,6 +1318,24 @@
               </li>
               {:else if !closed.includes(entry.sectionK)}
               {@const item = rendered[entry.k]}
+              {@const block = sceneStarts[entry.k]}
+              {#if block}
+                {@const scene = item?.vignette}
+                <li class="exam-vignette">
+                  <div class="vignette-box">
+                    <div class="vignette-box-head"><Icon name="vignette" /><b>{scene?.title || entry.row?.vignette_title}</b>
+                      <span class="muted small">{refersTo(block.numbers)}</span></div>
+                    {#if scene && !brief}
+                      <div class="vignette-box-text">{@html inline(scene.text)}</div>
+                      {#if scene.figures?.length}
+                        <div class="figures" style="--columns: {scene.figures.length > 1 ? scene.image_columns ?? 1 : 1}">
+                          {#each scene.figures as f (f.name)}<figure class="figure"><img src={f.data} alt={t("q.image")} /></figure>{/each}
+                        </div>
+                      {/if}
+                    {/if}
+                  </div>
+                </li>
+              {/if}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
               <li class="exam-entry" class:landed={landedKey === entry.k} class:chosen={chosenKey === entry.k} data-key={entry.k}
                 onclick={(e) => clickEntry(e, entry.k)} oncontextmenu={(e) => openRowMenu(e, entry.pool, entry.id, i)}>

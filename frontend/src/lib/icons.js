@@ -1,6 +1,7 @@
 // Simple stroke icons on a 24px grid, taken over from the prototype (the gear follows Lucide, ISC licence).
 
 export const ICONS = {
+  vignette: '<rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke-width="1.7"/><path d="M7 9h10M7 12.5h10M7 16h6" fill="none" stroke-width="1.7" stroke-linecap="round"/>',
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke-width="1.8"/><path d="M9 4.5v15" fill="none" stroke-width="1.8"/>',
   modules: '<path d="M3.5 7.5 12 3l8.5 4.5L12 12 3.5 7.5Z" fill="none" stroke-width="1.7" stroke-linejoin="round"/><path d="M3.5 12 12 16.5 20.5 12M3.5 16.5 12 21l8.5-4.5" fill="none" stroke-width="1.7" stroke-linejoin="round"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="none" stroke-width="1.7" stroke-linejoin="round"/>',
