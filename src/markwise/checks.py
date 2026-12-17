@@ -105,6 +105,9 @@ def check_question(q: Question, pool: Pool) -> list[Finding]:
     for image in q.images:
         if pool.image_file(image) is None:
             add(ERROR, "image_missing", f"image '{image}' not found in images/", image=image)
+    vignette = str(q.data.get("vignette") or "")
+    if vignette and not pool.has_vignette(vignette):
+        add(ERROR, "vignette_missing", f"vignette '{vignette}' not found in vignettes/", id=vignette)
     columns = q.data.get("image_columns")
     if columns is not None and (not isinstance(columns, int) or isinstance(columns, bool) or not 1 <= columns <= 4):
         add(ERROR, "image_columns", "image_columns must be a number from 1 to 4")
@@ -193,6 +196,38 @@ def _check_options(q: Question, pool: Pool, add) -> None:
         others = [v for k, v in lengths.items() if k != oid]
         if others and length >= LENGTH_MIN_CHARS and length > LENGTH_FACTOR * (sum(others) / len(others)):
             add(WARNING, "option_long", f"option {oid} is much longer than the others and may give itself away", option=oid)
+
+
+def check_vignette(v, pool: Pool) -> list[Finding]:
+    """What a vignette needs: a title and a text in every language of the pool, its figures, a sensible time."""
+    s = pool.settings
+    out: list[Finding] = []
+
+    def add(severity: str, code: str, message: str, **params) -> None:
+        out.append(Finding(severity, None, message, str(v.path) if v.path else None, code,
+                           {"vignette": v.id, **{k: str(val) for k, val in params.items()}}))
+
+    if v.path is not None and v.id != v.path.stem:
+        add(ERROR, "id_file", f"id '{v.id}' differs from the file name '{v.path.stem}'", id=v.id, file=v.path.stem)
+    if missing := _texts(v.get("title"), s.languages):
+        add(WARNING, "vignette_title_missing", f"title missing in {', '.join(missing)}", langs=", ".join(missing))
+    if missing := _texts(v.get("text"), s.languages):
+        add(ERROR, "vignette_text_missing", f"text missing in {', '.join(missing)}", langs=", ".join(missing))
+    seconds = v.get("time_seconds")
+    if seconds is not None and (not isinstance(seconds, int) or isinstance(seconds, bool) or not 5 <= seconds <= 3600):
+        add(ERROR, "time_invalid", "time_seconds must be a whole number of seconds from 5 to 3600")
+    for image in v.images:
+        if pool.image_file(image) is None:
+            add(ERROR, "image_missing", f"image '{image}' not found in images/", image=image)
+    code = v.get("code")
+    if isinstance(code, dict) and (missing := _texts(code, s.languages)):
+        add(WARNING, "code_missing", f"code missing in {', '.join(missing)}", langs=", ".join(missing))
+    for lang, text in (v.get("text").items() if isinstance(v.get("text"), dict) else []):
+        for kind, latex in formulas.split(str(text or "")):
+            if kind in (formulas.INLINE, formulas.DISPLAY) and formulas.problems(latex):
+                add(ERROR, "formula_invalid", f"the formula {latex} cannot be read ({lang})",
+                    formula=latex if len(latex) <= 40 else latex[:37] + "…", lang=lang)
+    return out
 
 
 def check_pool(pool: Pool, loaded: tuple | None = None) -> list[Finding]:

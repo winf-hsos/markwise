@@ -125,6 +125,7 @@ def draw(exam: Exam, module: Module, rng: random.Random | None = None, avoid_oth
                        for q in chosen])
         report.drawn += len(chosen)
     _place(exam, by_row)
+    exam.keep_vignettes_together(module)
     return report
 
 

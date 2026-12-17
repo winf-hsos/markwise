@@ -1,0 +1,141 @@
+"""Vignettes: a situation several questions refer to, kept in the pool and printed once before its questions.
+Invented questions only."""
+
+from __future__ import annotations
+
+import random
+
+import pymupdf
+import pytest
+
+from markwise import booklet, catalog, editing
+from markwise.checks import check_question, check_vignette
+from markwise.exam import Exam, ExamQuestion
+from markwise.freeze import freeze
+from markwise.importer import import_pool
+from markwise.module import Module
+from markwise.shuffle import make_variant
+
+from test_core import write_legacy
+
+
+def _released(pool, n: int, vignette: str = "") -> list[str]:
+    ids = []
+    for k in range(n):
+        q = pool.new_question("colours", "single", author="Examiner A")
+        for lang in ("de", "en"):
+            q.data["stem"][lang] = f"Question {k} about the paint shop?"
+            for o in q.data["options"]:
+                o["text"][lang] = f"Answer {o['id']}"
+        q.data["status"] = "released"
+        if vignette:
+            q.data["vignette"] = vignette
+        q.save()
+        ids.append(q.id)
+    return ids
+
+
+@pytest.fixture
+def setup(tmp_path):
+    import_pool(write_legacy(tmp_path / "legacy"), tmp_path / "pool")
+    module = Module.create(tmp_path / "module", "Invented Module", "IM", pools=[tmp_path / "pool"])
+    pool = module.open_pools()[0]
+    v = pool.new_vignette("Paint shop", author="Examiner A", lang="en")
+    editing.save_vignette(pool, v.id, {"title": {"de": "Farbengeschäft", "en": "Paint shop"},
+                                       "text": {"de": "Ein Geschäft mischt Farben.", "en": "A shop mixes paint."},
+                                       "time_seconds": 90}, author="Examiner A")
+    return module, pool, v.id
+
+
+def test_a_vignette_is_kept_and_checked_in_the_pool(setup):
+    module, pool, vid = setup
+    assert pool.vignette_path(vid).is_file() and vid.endswith("-vig-001")
+    assert check_vignette(pool.find_vignette(vid), pool) == []
+    (qid,) = _released(pool, 1, vid)
+    rows = catalog.vignette_rows(pool, "en")
+    assert rows[0]["title"] == "Paint shop" and rows[0]["questions"] == [qid]
+    assert catalog.detail(pool, qid)["vignette"]["id"] == vid
+    assert catalog.vignette_detail(pool, vid)["released"] == [qid]
+    with pytest.raises(ValueError):
+        pool.delete_vignette(vid)  # a question refers to it
+    # a question naming a vignette the pool does not have is an error
+    q = pool.find(qid)
+    q.data["vignette"] = "nowhere"
+    assert any(f.code == "vignette_missing" for f in check_question(q, pool))
+    editing.save(pool, qid, {"vignette": ""}, author="Examiner A")
+    assert "vignette" not in pool.find(qid).data
+    pool.delete_vignette(vid)
+    assert not pool.vignette_files()
+
+
+def test_the_questions_of_a_vignette_stay_together_in_the_exam(setup):
+    module, pool, vid = setup
+    first, second = _released(pool, 2, vid)
+    loose = _released(pool, 2)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    exam.add(module, pool.root, first)
+    exam.add(module, pool.root, loose[0])
+    exam.add(module, pool.root, loose[1])
+    exam.add(module, pool.root, second)  # moves up behind the first of its vignette
+    assert [q.id for q in exam.questions] == [first, second, *loose]
+    # time: the vignette is read once
+    exam.duration = 1
+    too_long = next(f for f in exam.check(module) if f.code == "exam_too_long")
+    assert int(too_long.params["minutes"]) == -(-(4 * 60 + 90) // 60)
+    # split by hand, the check says so
+    exam.set_flat([ExamQuestion(q.pool, q.id, q.points) for q in [exam.questions[i] for i in (0, 2, 1, 3)]])
+    assert any(f.code == "exam_vignette_split" for f in exam.check(module))
+    exam.keep_vignettes_together(module)
+    assert [q.id for q in exam.questions][:2] == [first, second]
+
+
+def test_shuffling_moves_a_vignette_as_one_block():
+    keys = [None, "v", "v", "v", None, None, "w", "w"]
+    for number in range(1, 30):
+        variant = make_variant("individual", 7, number, [["a", "b"]] * len(keys), [False] * len(keys),
+                               lambda i: None, lambda i: keys[i])
+        order = variant.order
+        for key, members in (("v", [1, 2, 3]), ("w", [6, 7])):
+            at = order.index(members[0])
+            assert order[at:at + len(members)] == members, (number, order)
+    # without vignettes the orders are the ones shuffling gave before vignettes existed
+    variant = make_variant("individual", 7, 3, [["a"]] * 6, [True] * 6, lambda i: None)
+    expected = list(range(6))
+    random.Random("7:3").shuffle(expected)
+    assert variant.order == expected
+
+
+def test_the_vignette_is_printed_once_before_its_questions(setup):
+    module, pool, vid = setup
+    loose = _released(pool, 1)
+    block = _released(pool, 3, vid)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "de", "inline", author="")
+    exam.examiners = ["Examiner A", "Examiner B"]
+    for qid in loose + block:
+        exam.add(module, pool.root, qid)
+    exam.save()
+    folder = booklet.print_exam(exam).folder
+    text = "".join(page.get_text() for page in pymupdf.open(folder / "Klausurheft mit Antworten.pdf"))
+    assert text.count("Ein Geschäft mischt Farben.") == 1
+    assert "Zu den Aufgaben 2–4" in text
+    assert text.index("Ein Geschäft mischt Farben.") < text.index("Question 0 about", text.index("Farbengeschäft"))
+    # with an answer sheet the vignette stands in the question booklet, not on the sheet
+    exam.answers = "sheet"
+    exam.save()
+    folder = booklet.print_exam(exam).folder
+    assert "Ein Geschäft mischt Farben." in "".join(p.get_text() for p in pymupdf.open(folder / "Klausurheft.pdf"))
+    assert "Ein Geschäft" not in "".join(p.get_text() for p in pymupdf.open(folder / "Antwortbogen.pdf"))
+
+
+def test_freezing_takes_the_vignette_along(setup):
+    module, pool, vid = setup
+    block = _released(pool, 2, vid)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    exam.examiners = ["Examiner A", "Examiner B"]
+    for qid in block:
+        exam.add(module, pool.root, qid)
+    exam.save()
+    report = freeze(exam, module, by="Examiner A")
+    assert any(path.parent.name == "vignettes" and path.stem == vid for path in report.files)
+    frozen_pool = exam.open_pool(module, exam.questions[0].pool)
+    assert frozen_pool.has_vignette(vid)

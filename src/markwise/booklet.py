@@ -63,6 +63,7 @@ FILES = {
 
 WORDS = {
     "de": {
+        "vignette_one": "Zu Aufgabe {n}", "vignette_many": "Zu den Aufgaben {first}–{last}",
         "question": "Aufgabe", "points": "Punkte", "point": "Punkt", "date": "Datum", "time": "Bearbeitungszeit",
         "minutes": "Minuten", "total": "Gesamtpunktzahl", "name": "Name", "student": "Matrikelnummer",
         "booklet": "Heft", "page": "Seite", "examiners": "Prüfende",
@@ -103,6 +104,7 @@ WORDS = {
         "score_free_text": "Freitext: Die Punkte vergeben die Prüfenden nach der erwarteten Antwort.",
     },
     "en": {
+        "vignette_one": "For question {n}", "vignette_many": "For questions {first}–{last}",
         "question": "Question", "points": "points", "point": "point", "date": "Date", "time": "Time",
         "minutes": "minutes", "total": "Total points", "name": "Name", "student": "Student number",
         "booklet": "Booklet", "page": "Page", "examiners": "Examiners",
@@ -174,6 +176,21 @@ class Item:
     marking_notes: str = ""
     keep_order: bool = False  # the options are never shuffled
     labels: list[dict] = field(default_factory=list)  # labelling question: {id, answer, accept}
+    vignette: "Scene | None" = None  # the situation the question refers to, printed before the first of its block
+
+
+@dataclass
+class Scene:
+    """A vignette as the booklet shows it, in one language; `key` (pool|vignette) tells its questions apart."""
+    key: str
+    id: str
+    title: str
+    text: str
+    code: str = ""
+    code_language: str = ""
+    figures: list[Path] = field(default_factory=list)
+    image_columns: int = 1
+    type: str = "vignette"  # so that it sets its figures and code as a question does
 
 
 MONTHS_EN = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -205,11 +222,22 @@ def items_of(exam: Exam, module: Module, strict: bool = True) -> list[Item]:
                            count=len(errors))
     if not exam.questions:
         raise BookletError("booklet_empty", "the exam has no questions")
-    return [item_of(exam.open_pool(module, entry.pool), entry.id, exam.language, number, entry.points)
+    return [item_of(exam.open_pool(module, entry.pool), entry.id, exam.language, number, entry.points, entry.pool)
             for number, entry in enumerate(exam.questions, 1)]
 
 
-def item_of(pool: Pool, qid: str, lang: str, number: int = 0, points: float = 0) -> Item:
+def scene_of(pool: Pool, vid: str, lang: str, ref: str = "") -> Scene | None:
+    """A vignette as the booklet shows it; None when the question names none or one the pool does not have."""
+    if not vid or not pool.has_vignette(vid):
+        return None
+    v = pool.find_vignette(vid)
+    return Scene(key=f"{ref or pool.root}|{vid}", id=vid, title=_pick(v.get("title"), lang), text=_pick(v.get("text"), lang),
+                 code=_pick(v.get("code"), lang), code_language=str(v.get("code_language") or ""),
+                 figures=[path for name in v.images if (path := pool.image_file(name)) is not None],
+                 image_columns=v.image_columns)
+
+
+def item_of(pool: Pool, qid: str, lang: str, number: int = 0, points: float = 0, ref: str = "") -> Item:
     """One question as the booklet shows it, in one language."""
     q = pool.find(qid)
     figures = [path for name in q.images if (path := pool.image_file(name)) is not None]
@@ -223,6 +251,7 @@ def item_of(pool: Pool, qid: str, lang: str, number: int = 0, points: float = 0)
         marking_notes=_pick(q.get("marking_notes"), lang), keep_order=q.get("keep_order") is True,
         labels=[{"id": str(label.get("id")), "answer": _pick(label.get("answer"), lang),
                  "accept": _pick(label.get("accept"), lang)} for label in q.labels if isinstance(label, dict)],
+        vignette=scene_of(pool, str(q.get("vignette") or ""), lang, ref),
     )
 
 
@@ -240,7 +269,8 @@ def variant_items(items: list[Item], variant: Variant) -> list[Item]:
 
 def variant_for(exam: Exam, items: list[Item], number: int) -> Variant:
     return make_variant(exam.shuffle, exam.seed, number, [[o["id"] for o in i.options] for i in items],
-                        [i.keep_order for i in items], exam.section_of)
+                        [i.keep_order for i in items], exam.section_of,
+                        lambda index: items[index].vignette.key if items[index].vignette else None)
 
 
 # --- Markdown to Typst ---------------------------------------------------------------------
@@ -573,14 +603,35 @@ def _section_heading(exam: Exam, section, words: dict) -> str:
             f"#v(-2mm)#line(length: 100%, stroke: 0.6pt)#v(-1mm){note}])\n")
 
 
-def _with_sections(exam: Exam, items: list[Item], words: dict, render) -> str:
-    """The questions in their order, each section's heading before its first question."""
+def _with_sections(exam: Exam, items: list[Item], words: dict, render, names: dict[Path, str] | None = None) -> str:
+    """The questions in their order, each section's heading before its first question, and each vignette before
+    the first question of its block."""
     starts = _sections_at(exam)
     out = []
     for index, item in enumerate(items):
         out.extend(_section_heading(exam, s, words) for s in starts.get(index, []))
+        scene = item.vignette
+        if scene and (index == 0 or not items[index - 1].vignette or items[index - 1].vignette.key != scene.key):
+            block = [item.number]
+            for following in items[index + 1:]:
+                if not following.vignette or following.vignette.key != scene.key:
+                    break
+                block.append(following.number)
+            out.append(_vignette(scene, block, words, names or {}))
         out.append(render(item))
     return "".join(out)
+
+
+def _vignette(scene: Scene, numbers: list[int], words: dict, names: dict[Path, str]) -> str:
+    """A vignette in a lightly grey box: its title, which questions refer to it, its text, figures and code. It stays
+    with the first of its questions, and a long one may run on to the next page."""
+    refers = (words["vignette_one"].format(n=numbers[0]) if len(numbers) == 1
+              else words["vignette_many"].format(first=numbers[0], last=numbers[-1]))
+    head = (f"#grid(columns: (1fr, auto), column-gutter: 4mm, text(weight: \"bold\", {_s(scene.title)}), "
+            f"text(size: 8.5pt, fill: luma(35%), {_s(refers)}))\n")
+    body = markdown(scene.text) + "\n" + _figures(scene, names) + _code(scene)
+    return (f"#block(sticky: true, breakable: true, width: 100%, inset: 4mm, radius: 1.5mm, fill: luma(96%), "
+            f"below: 6mm, [{head}{body}])\n")
 
 
 def _how_to_tick(words: dict) -> str:
@@ -862,7 +913,7 @@ def _question_booklets(exam: Exam, shown: dict[int, list[Item]], plans: list[Boo
 
     def one(v: int) -> str:
         return (_cover_text(exam, shown[v], words, module, words["sheet_note"]) + "#pagebreak()\n"
-                + _with_sections(exam, shown[v], words, lambda i: _question(i, words, names, False, False)))
+                + _with_sections(exam, shown[v], words, lambda i: _question(i, words, names, False, False), names))
 
     if exam.shuffle == "none":
         return head + one(0)
@@ -926,7 +977,7 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
 
         if exam.answers == "inline":
             contents = {v: cover_space + _cover_text(exam, shown[v], words, module, words["inline_note"]) + "#pagebreak()\n"
-                        + _with_sections(exam, shown[v], words, lambda i: _question(i, words, names, True, True))
+                        + _with_sections(exam, shown[v], words, lambda i: _question(i, words, names, True, True), names)
                         for v in used}
             scanned = _scanned(contents, setup, code, exam, plans, build)
             output[files["inline"]] = scanned.pdf
@@ -971,7 +1022,7 @@ def _copy_figures(items: list[Item], build: Path) -> dict[Path, str]:
     """Copy the figures of the questions into the build folder under short names, which the Typst source uses."""
     names: dict[Path, str] = {}
     for item in items:
-        for path in item.figures:
+        for path in item.figures + (item.vignette.figures if item.vignette else []):
             if path not in names:
                 names[path] = f"fig{len(names)}{path.suffix.lower()}"
                 shutil.copy2(path, build / names[path])
@@ -1008,7 +1059,7 @@ def preview_exam(exam: Exam, module: Module | None = None, part: str = "booklet"
             cover_space = f"#v({COVER_TOP - SCAN_TOP}mm)\n"
             if exam.answers == "inline":
                 content = (cover_space + _cover_text(exam, shown[0], words, module, words["inline_note"]) + "#pagebreak()\n"
-                           + _with_sections(exam, shown[0], words, lambda i: _question(i, words, names, True, True)))
+                           + _with_sections(exam, shown[0], words, lambda i: _question(i, words, names, True, True), names))
                 pdf = _scanned({0: content}, setup, code, exam, plans, build).pdf
             else:
                 parts = [_compile(_question_booklets(exam, shown, plans, words, module, names, lang), build,

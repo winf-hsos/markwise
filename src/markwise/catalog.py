@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from .checks import ERROR, NOTE, WARNING, Finding, check_pool, check_question
+from .checks import ERROR, NOTE, WARNING, Finding, check_pool, check_question, check_vignette
 from .pool import Pool
 from .question import INHERITED, Question
 
@@ -69,6 +69,8 @@ def rows(pool: Pool, lang: str = "de") -> list[dict]:
             variants[q.variant_of].append(q.id)
     languages = pool.settings.languages
     names = {c["id"]: c["name"] for c in pool.concept_info()}
+    found, _ = pool.load_vignettes()
+    titles = {vid: vignette_title(v, lang, languages) for vid, v in found.items()}
     result = []
     for q in questions:
         result.append({
@@ -85,6 +87,8 @@ def rows(pool: Pool, lang: str = "de") -> list[dict]:
             "exam": q.exam,
             "quiz": q.quiz,
             "variant_of": q.variant_of,
+            "vignette": str(q.get("vignette") or "") or None,
+            "vignette_title": titles.get(str(q.get("vignette") or ""), str(q.get("vignette") or "")) or None,
             "modified": q.path.stat().st_mtime,
             "variants": variants.get(q.id, []),
             "stem": _text(q.get("stem"), lang, languages),
@@ -186,4 +190,80 @@ def detail(pool: Pool, qid: str) -> dict:
         "findings": findings,
         "figures": figures,
         "image_columns": question.image_columns,
+        "vignette": _vignette_view(pool, str(question.get("vignette") or "")),
+        "vignettes": [{"id": vid, "title": vignette_title(v, "de", pool.settings.languages)}
+                      for vid, v in sorted(pool.load_vignettes()[0].items())],
+    }
+
+
+def vignette_title(v, lang: str, languages: list[str]) -> str:
+    """A vignette's title in the language asked for, else in another one, else its identifier."""
+    return _text(v.get("title"), lang, languages) or v.id
+
+
+def _figures_of(pool: Pool, names: list[str]) -> list[dict]:
+    return [{"name": name, "data": data_url(found) if (found := pool.image_file(name)) else None} for name in names]
+
+
+def _vignette_view(pool: Pool, vid: str) -> dict | None:
+    """What a question's preview shows of its vignette above the question."""
+    if not vid:
+        return None
+    if not pool.has_vignette(vid):
+        return {"id": vid, "missing": True}
+    v = pool.find_vignette(vid)
+    return {"id": vid, "data": plain(v.data), "figures": _figures_of(pool, v.images), "image_columns": v.image_columns}
+
+
+def vignette_rows(pool: Pool, lang: str = "de", questions: list | None = None) -> list[dict]:
+    """One row per vignette of the pool, with the questions that refer to it."""
+    if questions is None:
+        questions, _ = pool.load()
+    found, errors = pool.load_vignettes()
+    languages = pool.settings.languages
+    refs: dict[str, list[str]] = defaultdict(list)
+    for q in questions:
+        if q.get("vignette"):
+            refs[str(q.get("vignette"))].append(q.id)
+    out = []
+    for vid, v in sorted(found.items()):
+        findings = check_vignette(v, pool)
+        text = v.get("text")
+        out.append({
+            "id": vid, "pool": str(pool.root), "pool_name": pool.settings.name,
+            "title": vignette_title(v, lang, languages),
+            "titles": {code: str(v.get("title")[code]) for code in languages
+                       if isinstance(v.get("title"), dict) and str(v.get("title").get(code) or "").strip()},
+            "text": _text(text, lang, languages),
+            "time_seconds": v.get("time_seconds"),
+            "questions": refs.get(vid, []),
+            "errors": sum(1 for f in findings if f.severity == ERROR),
+            "warnings": sum(1 for f in findings if f.severity == WARNING),
+            "modified": v.path.stat().st_mtime, "path": str(v.path),
+            "search": " ".join([vid, *(str(x) for x in (v.get("title") or {}).values()),
+                                *(str(x) for x in (text or {}).values())]).lower()
+            if isinstance(v.get("title"), dict) and isinstance(text, dict) else vid.lower(),
+        })
+    for e in errors:
+        out.append({"id": e.path.stem, "pool": str(pool.root), "pool_name": pool.settings.name, "title": e.path.stem,
+                    "titles": {}, "text": "", "time_seconds": None, "questions": refs.get(e.path.stem, []), "errors": 1,
+                    "warnings": 0, "modified": e.path.stat().st_mtime, "path": str(e.path), "search": e.path.stem,
+                    "unreadable": e.message})
+    return out
+
+
+def vignette_detail(pool: Pool, vid: str) -> dict:
+    """Everything about one vignette for its editor: its fields, figures, findings, questions and file time."""
+    v = pool.find_vignette(vid)
+    questions = [{"id": q.id, "status": q.status, "stem": _text(q.get("stem"), "de", pool.settings.languages),
+                  "stems": plain(q.get("stem")) if isinstance(q.get("stem"), dict) else {}}
+                 for q in pool.questions_of_vignette(vid)]
+    return {
+        "id": vid, "pool": str(pool.root), "pool_name": pool.settings.name, "languages": pool.settings.languages,
+        "path": str(v.path), "mtime_ns": str(v.path.stat().st_mtime_ns), "modified": v.path.stat().st_mtime,
+        "data": plain(v.data), "figures": _figures_of(pool, v.images), "image_columns": v.image_columns,
+        "findings": [f.to_dict() for f in check_vignette(v, pool)],
+        "questions": questions,
+        # a released question shows this vignette as it is: a change reaches it without a new release
+        "released": [q["id"] for q in questions if q["status"] in ("released", "piloted")],
     }

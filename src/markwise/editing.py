@@ -16,6 +16,7 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 from .catalog import plain, variant_findings
 from .checks import Finding, check_question
 from .pool import Pool
+from . import vignette as vignettes
 from .question import FIELD_ORDER, INHERITED, ConflictError, Question, default_author, insert_field, today
 
 # Fields the editor owns. id and concept name the file, status and released_by belong to the release, and
@@ -25,7 +26,7 @@ EDITABLE = tuple(k for k in FIELD_ORDER if k not in ("id", "concept", "status", 
 OPTION_KEYS = ("id", "correct", "text", "feedback")
 LABEL_KEYS = ("id", "answer", "accept")
 # Fields that disappear from the file when the editor leaves them empty; all others always stay.
-OPTIONAL = ("variant_of", "coverage", "misconception", "session", "image", "images", "image_columns", "code",
+OPTIONAL = ("variant_of", "vignette", "coverage", "misconception", "session", "image", "images", "image_columns", "code",
             "code_language", "time_seconds", "takeaway", "keep_order")
 
 
@@ -238,3 +239,45 @@ def move_to_concept(pool: Pool, qid: str, concept: str, author: str | None = Non
 
 def mtime_ns(path: str | Path) -> int:
     return Path(path).stat().st_mtime_ns
+
+
+def apply_vignette(data: CommentedMap, fields: dict) -> bool:
+    """Merge the vignette editor's fields into the mapping; returns whether anything changed."""
+    fields = _figures(fields)
+    changed = False
+    for key in vignettes.EDITABLE:
+        if key not in fields:
+            continue
+        value = fields[key]
+        if key in vignettes.OPTIONAL and _empty(value):
+            if key in data:
+                del data[key]
+                changed = True
+            continue
+        if plain(data.get(key)) == plain(value):
+            continue
+        changed = True
+        if key in data:
+            data[key] = _merge(data[key], value)
+        else:
+            vignettes.insert_field(data, key, _merge(None, value))
+    return changed
+
+
+def save_vignette(pool: Pool, vid: str, fields: dict, expected_mtime_ns: int | None = None,
+                  force: bool = False, author: str | None = None) -> tuple[vignettes.Vignette, bool]:
+    """Save the vignette editor's fields, noting who changed it and when."""
+    vignette = pool.find_vignette(vid)
+    if not force and expected_mtime_ns is not None and vignette.path.stat().st_mtime_ns != expected_mtime_ns:
+        raise ConflictError(f"{vignette.path} changed on disk since it was opened")
+    changed = apply_vignette(vignette.data, fields)
+    if changed:
+        author = default_author() if author is None else author
+        if author:
+            for key, value in (("changed_by", author), ("changed_at", today())):
+                if key in vignette.data:
+                    vignette.data[key] = value
+                else:
+                    vignettes.insert_field(vignette.data, key, value)
+        vignette.save(force=True)
+    return vignette, changed

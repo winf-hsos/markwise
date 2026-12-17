@@ -280,6 +280,36 @@ class Exam:
             else:
                 self.questions.append(item)
 
+    def vignettes_of(self, module: Module) -> list[str | None]:
+        """For each question in its place: the vignette it refers to, as pool|vignette, or None."""
+        pools: dict[str, Pool | None] = {}
+        out: list[str | None] = []
+        for entry in self.questions:
+            if entry.pool not in pools:
+                root = self.pool_root(module, entry.pool)
+                pools[entry.pool] = Pool.open(root) if (root / "pool.toml").exists() else None
+            try:
+                vid = str(pools[entry.pool].find(entry.id).get("vignette") or "") if pools[entry.pool] else ""
+            except KeyError:
+                vid = ""
+            out.append(f"{entry.pool}|{vid}" if vid else None)
+        return out
+
+    def keep_vignettes_together(self, module: Module) -> None:
+        """The questions of a vignette stand together, as a block where the first of them stands: a later one moves
+        up behind the others, in the order it had (and so into the section of the first)."""
+        keys = dict(zip([id(q) for q in self.questions], self.vignettes_of(module)))
+        out: list[ExamQuestion | ExamSection] = []
+        for item in self.flat():
+            key = keys.get(id(item)) if isinstance(item, ExamQuestion) else None
+            last = max((i for i, o in enumerate(out) if isinstance(o, ExamQuestion) and keys.get(id(o)) == key),
+                       default=None) if key else None
+            if last is None:
+                out.append(item)
+            else:
+                out.insert(last + 1, item)
+        self.set_flat(out)
+
     def new_section_id(self) -> str:
         taken = {s.id for s in self.sections}
         return next(f"s{n}" for n in range(1, len(taken) + 2) if f"s{n}" not in taken)
@@ -310,6 +340,8 @@ class Exam:
         question = Pool.open(module.pool_root(ref)).find(qid)
         entry = ExamQuestion(ref, qid, float(points) if points is not None else suggest_points(question.get("time_seconds"), len(question.labels)))
         self.questions.append(entry)
+        if question.get("vignette"):
+            self.keep_vignettes_together(module)
         return entry
 
     def total_points(self) -> float:
@@ -336,6 +368,7 @@ class Exam:
         seen = set()
         seconds = 0
         kinds: list[tuple[str, str, str]] = []  # (pool, concept, level) of each question, for the blueprint
+        blocks: list[str | None] = []  # the vignette of each question in its place, as pool|vignette
         for index, entry in enumerate(self.questions):
             if entry.pool not in pools:
                 root = self.pool_root(module, entry.pool)
@@ -385,6 +418,19 @@ class Exam:
             family = question.variant_of or question.id
             parents.setdefault(f"{entry.pool}|{family}", []).append(entry.id)
             seconds += int(question.get("time_seconds") or 0)
+            vid = str(question.get("vignette") or "")
+            key = f"{entry.pool}|{vid}" if vid else None
+            if key and key not in blocks:  # a vignette is read once, before the first of its questions
+                if pool.has_vignette(vid):
+                    vignette = pool.find_vignette(vid)
+                    seconds += vignette.time_seconds
+                    if not vignette.text(self.language).strip():
+                        add(ERROR, entry.id, "exam_vignette_language", f"the vignette of {entry.id} has no text in "
+                            f"{self.language}", id=entry.id, vignette=vid, lang=self.language)
+            elif key and blocks[-1] != key:
+                add(WARNING, entry.id, "exam_vignette_split", f"{entry.id} stands apart from the other questions of "
+                    f"its vignette", id=entry.id, vignette=vid)
+            blocks.append(key)
             kinds.append((entry.pool, question.concept, question.level))
         if self.duration and seconds > self.duration * 60:
             add(WARNING, None, "exam_too_long", f"the questions take {math.ceil(seconds / 60)} minutes, the exam lasts "

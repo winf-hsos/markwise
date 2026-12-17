@@ -284,7 +284,7 @@ class Api:
         """All questions in the pools of a module, as rows for the list."""
         module = Module.open(module_path)
         language = user_settings.load().language
-        pools, rows = [], []
+        pools, rows, vignettes = [], [], []
         for ref in module.pools:
             root = module.pool_root(ref)
             if not (root / POOL_FILE).exists():
@@ -294,7 +294,8 @@ class Api:
             pools.append({"path": str(root), "name": pool.settings.name, "exists": True,
                           "languages": pool.settings.languages, "concepts": pool.concept_info()})
             rows.extend(catalog.rows(pool, language))
-        return {"pools": pools, "questions": rows}
+            vignettes.extend(catalog.vignette_rows(pool, language))
+        return {"pools": pools, "questions": rows, "vignettes": vignettes}
 
     @_answer
     def get_question(self, pool_path: str, qid: str) -> dict:
@@ -398,6 +399,42 @@ class Api:
         except ConflictError:
             raise Refusal("conflict", "the file was changed elsewhere since you opened it", id=qid) from None
         return {"changed": changed, "question": catalog.detail(pool, question.id)}
+
+    # --- vignettes: a situation several questions refer to ---------------------------
+
+    @_answer
+    def get_vignette(self, pool_path: str, vid: str) -> dict:
+        try:
+            return catalog.vignette_detail(Pool.open(pool_path), vid)
+        except KeyError:
+            raise Refusal("vignette_missing", f"the pool has no vignette {vid}", id=vid) from None
+
+    @_answer
+    def create_vignette(self, pool_path: str, title: str = "", lang: str = "") -> dict:
+        pool = Pool.open(pool_path)
+        return catalog.vignette_detail(pool, pool.new_vignette(title, lang=lang).id)
+
+    @_answer
+    def save_vignette(self, pool_path: str, vid: str, fields: dict, mtime_ns: str | None = None,
+                      force: bool = False) -> dict:
+        pool = Pool.open(pool_path)
+        try:
+            vignette, changed = editing.save_vignette(pool, vid, fields, int(mtime_ns) if mtime_ns else None, force)
+        except ConflictError:
+            raise Refusal("conflict", "the file was changed elsewhere since you opened it", id=vid) from None
+        except KeyError:
+            raise Refusal("vignette_missing", f"the pool has no vignette {vid}", id=vid) from None
+        return {"changed": changed, "vignette": catalog.vignette_detail(pool, vignette.id)}
+
+    @_answer
+    def delete_vignette(self, pool_path: str, vid: str) -> None:
+        """Remove a vignette that no question refers to."""
+        try:
+            Pool.open(pool_path).delete_vignette(vid)
+        except ValueError:
+            raise Refusal("vignette_in_use", f"questions still refer to the vignette {vid}", id=vid) from None
+        except KeyError:
+            raise Refusal("vignette_missing", f"the pool has no vignette {vid}", id=vid) from None
 
     @_answer
     def list_images(self, pool_path: str) -> list:
@@ -670,6 +707,7 @@ class Api:
                 else:
                     items.append(ExamQuestion(exam.pool_ref(module, e["pool"]), str(e["id"]), float(e["points"])))
             exam.set_flat(items)
+            exam.keep_vignettes_together(module)
         exam.save()
         return self._exam_detail(exam)
 

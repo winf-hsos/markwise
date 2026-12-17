@@ -11,6 +11,8 @@ from pathlib import Path
 import tomli_w
 
 from .question import Question, default_author, template
+from .vignette import Vignette
+from .vignette import template as vignette_template
 
 POOL_FILE = "pool.toml"
 MIN_OPTIONS_ALLOWED = 4  # § 5 (3) a of the general examination regulations
@@ -96,6 +98,10 @@ class Pool:
     @property
     def images_dir(self) -> Path:
         return self.root / "images"
+
+    @property
+    def vignettes_dir(self) -> Path:
+        return self.root / "vignettes"
 
     @classmethod
     def open(cls, path: Path | str) -> "Pool":
@@ -315,6 +321,64 @@ class Pool:
         question = Question(template(qid, concept, qtype, self.settings.languages, self.settings.min_options, author))
         question.save(path)
         return question
+
+    # --- vignettes -------------------------------------------------------------------
+
+    def vignette_files(self) -> list[Path]:
+        if not self.vignettes_dir.is_dir():
+            return []
+        return sorted(self.vignettes_dir.glob("*.yaml"))
+
+    def load_vignettes(self) -> tuple[dict[str, Vignette], list[LoadError]]:
+        """The pool's vignettes by identifier; a broken file is reported, not raised."""
+        found, errors = {}, []
+        for path in self.vignette_files():
+            try:
+                vignette = Vignette.load(path)
+            except Exception as exc:  # a broken file must not stop the rest of the pool
+                errors.append(LoadError(path, f"cannot be read: {exc}"))
+                continue
+            found[vignette.id or path.stem] = vignette
+        return found, errors
+
+    def vignette_path(self, vid: str) -> Path:
+        return self.vignettes_dir / f"{vid}.yaml"
+
+    def find_vignette(self, vid: str) -> Vignette:
+        path = self.vignette_path(vid)
+        if not vid or not path.is_file():
+            raise KeyError(f"no vignette {vid} in {self.root}")
+        return Vignette.load(path)
+
+    def has_vignette(self, vid: str) -> bool:
+        return bool(vid) and self.vignette_path(vid).is_file()
+
+    def next_vignette_id(self) -> str:
+        """The next free identifier of a vignette: the pool's prefix with -vig-001, -vig-002 …"""
+        prefix = f"{self.id_prefix()}-vig"
+        pattern = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
+        numbers = [int(m.group(1)) for p in self.vignette_files() if (m := pattern.match(p.stem))]
+        return f"{prefix}-{max(numbers, default=0) + 1:03d}"
+
+    def new_vignette(self, title: str = "", author: str | None = None, lang: str = "") -> Vignette:
+        vid = self.next_vignette_id()
+        author = default_author() if author is None else author
+        vignette = Vignette(vignette_template(vid, self.settings.languages, title, author, lang))
+        vignette.save(self.vignette_path(vid))
+        return vignette
+
+    def questions_of_vignette(self, vid: str) -> list[Question]:
+        questions, _ = self.load()
+        return [q for q in questions if str(q.get("vignette") or "") == vid]
+
+    def delete_vignette(self, vid: str) -> None:
+        """Remove a vignette no question refers to; one with questions stays, so that nothing is lost."""
+        path = self.vignette_path(vid)
+        if not path.is_file():
+            raise KeyError(f"no vignette {vid}")
+        if self.questions_of_vignette(vid):
+            raise ValueError(f"questions still refer to the vignette {vid}")
+        path.unlink()
 
     def delete(self, qid: str, used_in_exam: bool) -> str:
         """Remove a draft that never was in an exam; retire everything else. Returns what happened."""

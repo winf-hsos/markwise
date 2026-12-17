@@ -111,7 +111,17 @@ def freeze(exam: Exam, module: Module, by: str | None = None) -> FreezeReport:
                 dest.parent.mkdir(exist_ok=True)
                 shutil.copy2(question.path, dest)
                 report.files.append(dest)
-                for image in question.images:
+                images = list(question.images)
+                vid = str(question.get("vignette") or "")
+                if vid and pool.has_vignette(vid):  # the vignette goes with its questions, once
+                    vignette = pool.find_vignette(vid)
+                    dest = copy / "vignettes" / vignette.path.name
+                    if not dest.exists():
+                        dest.parent.mkdir(exist_ok=True)
+                        shutil.copy2(vignette.path, dest)
+                        report.files.append(dest)
+                        images += vignette.images
+                for image in images:
                     source = pool.image_file(image)
                     if source is not None and not (copy / "images" / source.name).exists():
                         shutil.copy2(source, copy / "images" / source.name)

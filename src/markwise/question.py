@@ -29,7 +29,7 @@ INHERITED = ("type", "level", "time_seconds", "coverage", "misconception", "half
 
 # Order of the known top-level fields when Markwise writes a new file.
 FIELD_ORDER = (
-    "id", "concept", "type", "level", "time_seconds", "status", "exam", "quiz", "variant_of", "released_by",
+    "id", "concept", "type", "level", "time_seconds", "status", "exam", "quiz", "variant_of", "vignette", "released_by",
     "created_by", "created_at", "changed_by", "changed_at",
     "coverage", "misconception", "session",
     "stem", "image", "images", "image_columns", "code", "code_language",
@@ -193,6 +193,7 @@ class Question:
             "exam": self.exam,
             "quiz": self.quiz,
             "variant_of": self.variant_of,
+            "vignette": str(self.data.get("vignette") or "") or None,
             "path": str(self.path) if self.path else None,
         }
 
