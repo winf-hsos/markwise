@@ -106,6 +106,7 @@ The texts live in `frontend/src/lib/help.js`, in German and English, and each st
 On the **Modules** page, **New module** asks for:
 
 - the **name** and a **short name** (Markwise suggests one from the capitalised words of the name; type your own if you prefer, for example `DuP`),
+- optionally an **English name**: an exam in English prints it on its cover and answer key instead of the name. Without it, an English exam prints the name and its check warns about it,
 - the **module folder**: the folder where you keep the module's documents anyway, because the exams with names, scans and grades will go there later. It may already contain other files; Markwise only adds `module.toml`. A folder that does not exist yet is created.
 - the **question pool**, in one of three ways:
   - **New pool**: an empty pool in a folder of its own, with a name and the languages of its questions (German, English or both).
@@ -116,7 +117,7 @@ On the **Modules** page, **New module** asks for:
 
 The new module becomes the **current module**, shown in the top bar. Every module in the list shows its folder and its pools with their languages (DE, EN) and number of questions; pointing at a pool shows **Languages**, **Show in Explorer** and **Detach pool** (detaching leaves the pool's questions untouched).
 
-**Languages of a pool.** All questions of a pool are written in the same languages, so the language is set at the pool, not at the single question. **Languages** at the pool changes them. A language you add needs texts in every question afterwards; until they are written, the check reports them as missing, and Markwise tells you how many questions are affected. A language you drop is no longer shown or checked, but its texts stay in the files, so that nothing is lost if you add it again. The **⋯** menu of a module offers **Add pool** (the same three ways as above), **Show in Explorer** and **Remove from list**, which only removes the entry from the list and leaves the folder as it is.
+**Languages of a pool.** All questions of a pool are written in the same languages, so the language is set at the pool, not at the single question. **Languages** at the pool changes them. A language you add needs texts in every question afterwards; until they are written, the check reports them as missing, and Markwise tells you how many questions are affected. A language you drop is no longer shown or checked, but its texts stay in the files, so that nothing is lost if you add it again. The **⋯** menu of a module offers **Change name** (name, short name and English name, also for modules created before), **Add pool** (the same three ways as above), **Show in Explorer** and **Remove from list**, which only removes the entry from the list and leaves the folder as it is.
 
 **Open folder** adds a module folder that already has a `module.toml`, for example after copying it from another computer. If the folder turns out to be a question pool, Markwise offers to create a new module with that pool instead.
 
@@ -372,7 +373,7 @@ The **item analysis** lists every question with its facility (the mean share of 
 |---|---|---|
 | **Question pool** | a folder of its own, for example next to the teaching material | `pool.toml` with the pool's settings and one YAML file per question, sorted into one folder per concept. No personal data, so a pool can be shared with colleagues. |
 | **Question** | `questions/<concept>/<id>.yaml` in a pool | the question text in every language of the pool, the options with feedback, the type, level, status, and whether it is meant for exams, for quizzes, or both |
-| **Module** | `module.toml` in the folder where you keep the module's exam documents | name, short name, examination regulations, and the pools the module draws from. One pool can serve several modules. |
+| **Module** | `module.toml` in the folder where you keep the module's exam documents | name, short name, English name for exams in English, examination regulations, and the pools the module draws from. One pool can serve several modules. |
 | **Exam** | a folder of its own below the module folder | `exam.toml` with blueprint, questions, points and settings; once frozen, the copies of its questions; the participant list, printouts, and later scans and results |
 
 A typical layout:
@@ -595,11 +596,12 @@ Each heading becomes a question, joined across the languages by its `{#id}` or, 
 ## Modules
 
 ```
-markwise module init <module folder> --name "<name>" --short-name <short name> --pool <pool> [--pool <another pool>]
+markwise module init <module folder> --name "<name>" --short-name <short name> [--name-en "<English name>"] --pool <pool> [--pool <another pool>]
 markwise module show <module folder>
+markwise module set <module folder> [--name "<name>"] [--short-name <short name>] [--name-en "<English name>"]
 ```
 
-`module init` writes `module.toml` into the folder. The pools are stored relative to the module folder when they are on the same drive, so module and pools can move together. `module show` lists the module's pools and every exam found below the module folder. The examination regulations are `hsos-at-2026` (§ 5 (3) of the general examination regulations of Hochschule Osnabrück) for now. The place where new exams go is set by `exam_path` in `module.toml`; edit it to follow your own filing scheme.
+`module init` writes `module.toml` into the folder. The pools are stored relative to the module folder when they are on the same drive, so module and pools can move together. `module show` lists the module's pools and every exam found below the module folder. `module set` changes the names; `--name-en ""` removes the English one. An exam in English prints `name_en` where there is one, and `name` otherwise. The examination regulations are `hsos-at-2026` (§ 5 (3) of the general examination regulations of Hochschule Osnabrück) for now. The place where new exams go is set by `exam_path` in `module.toml`; edit it to follow your own filing scheme.
 
 ## Command reference
 

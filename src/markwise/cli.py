@@ -501,7 +501,7 @@ def cmd_assist_numbers(args) -> int:
 
 
 def cmd_module_init(args) -> int:
-    module = Module.create(args.folder, args.name, args.short_name, pools=args.pool or [])
+    module = Module.create(args.folder, args.name, args.short_name, pools=args.pool or [], name_en=args.name_en or "")
     print(json.dumps({"module": str(module.root)}) if args.json else f"Module created in {module.root}")
     return 0
 
@@ -897,7 +897,8 @@ def cmd_exam_grade(args) -> int:
 def cmd_module_show(args) -> int:
     module = Module.open(args.folder)
     data = {
-        "name": module.name, "short_name": module.short_name, "regulations": module.regulations,
+        "name": module.name, "short_name": module.short_name, "name_en": module.name_en,
+        "regulations": module.regulations,
         "pools": [{"ref": ref, "name": pool.settings.name, "path": str(pool.root)}
                   for ref, pool in zip(module.pools, module.open_pools())],
         "exams": [str(p) for p in module.exams()],
@@ -906,10 +907,26 @@ def cmd_module_show(args) -> int:
         _print_json(data)
     else:
         print(f"{module.name} ({module.short_name}), regulations {module.regulations}")
+        if module.name_en:
+            print(f"  in English: {module.name_en}")
         for pool in data["pools"]:
             print(f"  pool  {pool['name']}  {pool['path']}")
         for exam in data["exams"]:
             print(f"  exam  {exam}")
+    return 0
+
+
+def cmd_module_set(args) -> int:
+    module = Module.open(args.folder)
+    module.rename(module.name if args.name is None else args.name,
+                  module.short_name if args.short_name is None else args.short_name,
+                  module.name_en if args.name_en is None else args.name_en)
+    module.save()
+    data = {"name": module.name, "short_name": module.short_name, "name_en": module.name_en}
+    if args.json:
+        _print_json(data)
+    else:
+        print(f"{module.name} ({module.short_name})" + (f", in English: {module.name_en}" if module.name_en else ""))
     return 0
 
 
@@ -1285,11 +1302,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("folder")
     p.add_argument("--name", required=True)
     p.add_argument("--short-name", required=True)
+    p.add_argument("--name-en", help="the name an English exam prints")
     p.add_argument("--pool", action="append", help="a pool the module draws from (repeatable)")
     p.set_defaults(func=cmd_module_init)
     p = module.add_parser("show", parents=[common])
     p.add_argument("folder")
     p.set_defaults(func=cmd_module_show)
+    p = module.add_parser("set", parents=[common], help="change the module's name, short name or English name")
+    p.add_argument("folder")
+    p.add_argument("--name")
+    p.add_argument("--short-name")
+    p.add_argument("--name-en", help="the name an English exam prints; an empty value removes it")
+    p.set_defaults(func=cmd_module_set)
     p = module.add_parser("add-pool", parents=[common], help="let the module draw from another pool")
     p.add_argument("folder")
     p.add_argument("pool")

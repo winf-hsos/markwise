@@ -657,7 +657,7 @@ def _cover_text(exam: Exam, items: list[Item], words: dict, module: Module, note
                 facts.append((section.title, _points(exam.section_points(section), words)))
     rows = ", ".join(f"text(fill: luma(35%), {_s(k)}), {_s(v)}" for k, v in facts)
     return (
-        f"#text(size: 9pt, fill: luma(35%), {_s(module.name)})\n\n"
+        f"#text(size: 9pt, fill: luma(35%), {_s(module.display_name(exam.language))})\n\n"
         f"#text(size: 18pt, weight: \"bold\", {_s(exam.title)})\n\n"
         f"#grid(columns: 2, column-gutter: 6mm, row-gutter: 2.5mm, {rows})\n\n"
         f"#v(4mm)#block(width: 100%, inset: 4mm, radius: 1.5mm, stroke: 0.5pt + luma(75%), [#text(weight: \"bold\", "
@@ -1101,7 +1101,7 @@ def printed_files(exam: Exam) -> list[dict]:
 def _answer_key(exam: Exam, items: list[Item], words: dict, module: Module, lang: str,
                 plans: list[BookletPlan] | None = None, variants: dict[int, Variant] | None = None) -> str:
     parts = [f"#set page(width: 210mm, height: 297mm, margin: {PLAIN_MARGINS})\n", _preamble(lang),
-             f"#text(size: 9pt, fill: luma(35%), {_s(module.name + ' · ' + format_date(exam.date, lang))})\n\n",
+             f"#text(size: 9pt, fill: luma(35%), {_s(module.display_name(lang) + ' · ' + format_date(exam.date, lang))})\n\n",
              f"#text(size: 16pt, weight: \"bold\", {_s(words['key'] + ': ' + exam.title)})\n\n"]
     starts = _sections_at(exam)
     for index, item in enumerate(items):

@@ -447,6 +447,9 @@ class Exam:
             add(NOTE, None, "exam_empty", "the exam has no questions yet")
         if len(self.examiners) < 2:
             add(NOTE, None, "exam_examiners", "fewer than two examiners are entered", count=len(self.examiners))
+        if self.language == "en" and not module.name_en:
+            add(WARNING, None, "exam_module_name_en", f"the module has no English name; the cover shows "
+                f"{module.name}", name=module.name)
         pools: dict[str, Pool | None] = {}
         parents: dict[str, list[str]] = {}
         seen = set()

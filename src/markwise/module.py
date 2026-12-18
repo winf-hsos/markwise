@@ -27,6 +27,16 @@ class Module:
     regulations: str = "hsos-at-2026"
     pools: list[str] = field(default_factory=list)  # as written in module.toml, relative to the module folder
     exam_path: str = DEFAULT_EXAM_PATH
+    name_en: str = ""  # the name an English exam prints; without it, English exams print `name`
+
+    def display_name(self, lang: str) -> str:
+        """The module's name as an exam in `lang` prints it."""
+        return self.name_en if lang == "en" and self.name_en else self.name
+
+    def rename(self, name: str, short_name: str, name_en: str = "") -> None:
+        if not name.strip() or not short_name.strip():
+            raise ValueError("a module needs a name and a short name")
+        self.name, self.short_name, self.name_en = name.strip(), short_name.strip(), name_en.strip()
 
     @classmethod
     def open(cls, path: Path | str) -> "Module":
@@ -41,18 +51,19 @@ class Module:
             regulations=raw.get("regulations", "hsos-at-2026"),
             pools=list(raw.get("pools", [])),
             exam_path=raw.get("exam_path", DEFAULT_EXAM_PATH),
+            name_en=str(raw.get("name_en", "")),
         )
 
     @classmethod
     def create(cls, root: Path | str, name: str, short_name: str, pools: list[Path | str] = (),
-               regulations: str = "hsos-at-2026", exam_path: str = DEFAULT_EXAM_PATH) -> "Module":
+               regulations: str = "hsos-at-2026", exam_path: str = DEFAULT_EXAM_PATH, name_en: str = "") -> "Module":
         root = Path(root)
         if not name.strip() or not short_name.strip():
             raise ValueError("a module needs a name and a short name")
         if (root / MODULE_FILE).exists():
             raise FileExistsError(f"{root / MODULE_FILE} already exists")
         root.mkdir(parents=True, exist_ok=True)
-        module = cls(root, name.strip(), short_name.strip(), regulations, [], exam_path)
+        module = cls(root, name.strip(), short_name.strip(), regulations, [], exam_path, name_en.strip())
         for pool in pools:
             module.add_pool(pool)
         module.save()
@@ -62,6 +73,7 @@ class Module:
         data = {
             "name": self.name,
             "short_name": self.short_name,
+            **({"name_en": self.name_en} if self.name_en else {}),
             "regulations": self.regulations,
             "pools": self.pools,
             "exam_path": self.exam_path,

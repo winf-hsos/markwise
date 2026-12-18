@@ -178,6 +178,27 @@ def test_sections_head_their_questions_in_the_booklet_and_the_key(exam):
     assert "Part B" in " ".join(" ".join(p.get_text() for p in pdf[1:]).split())
 
 
+def test_an_english_exam_prints_the_english_name_of_the_module(exam):
+    module = Module.around(exam.root)
+    assert [f.code for f in exam.check(module)].count("exam_module_name_en") == 1
+    printed = booklet.print_exam(exam)
+    cover = " ".join(pymupdf.open(printed.folder / "Exam booklet with answers.pdf")[0].get_text().split())
+    assert "Invented Module" in cover  # without an English name, the module's own name stands there
+    module.rename("Erfundenes Modul", "EM", "Invented Module in English")
+    module.save()
+    module = Module.around(exam.root)
+    assert module.name_en == "Invented Module in English"
+    assert "exam_module_name_en" not in [f.code for f in exam.check(module)]
+    printed = booklet.print_exam(exam)
+    for name in ("Exam booklet with answers.pdf", "Answer key.pdf"):
+        first = " ".join(pymupdf.open(printed.folder / name)[0].get_text().split())
+        assert "Invented Module in English" in first and "Erfundenes Modul" not in first
+    # a German exam of the same module keeps the German name and needs no English one
+    german = Exam.create(module, "Probeklausur", "2027-02-01", "de", author="")
+    assert module.display_name(german.language) == "Erfundenes Modul"
+    assert "exam_module_name_en" not in [f.code for f in german.check(module)]
+
+
 def test_the_date_is_printed_as_people_write_it_in_the_exams_language(exam):
     assert booklet.format_date("2027-01-21", "de") == "21.01.2027"
     assert booklet.format_date("2027-01-21", "en") == "January 21, 2027"

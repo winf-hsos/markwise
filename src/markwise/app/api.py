@@ -66,7 +66,7 @@ def _module_entry(path: str) -> dict:
     module = Module.open(folder)
     pools = [_pool_entry(str(module.pool_root(ref))) for ref in module.pools]
     return {"path": path, "exists": True, "name": module.name, "short_name": module.short_name,
-            "regulations": module.regulations, "pools": pools}
+            "name_en": module.name_en, "regulations": module.regulations, "pools": pools}
 
 
 def _remember_module(path: str, make_current: bool = True) -> None:
@@ -211,10 +211,27 @@ class Api:
         _check_pool_spec(spec.get("pool") or {})
         pool_root, outcome = _prepare_pool(spec["pool"])
         language = user_settings.load().language
-        module = Module.create(folder, name, short_name, pools=[pool_root], exam_path=EXAM_PATHS.get(language, EXAM_PATHS["en"]))
+        module = Module.create(folder, name, short_name, pools=[pool_root], exam_path=EXAM_PATHS.get(language, EXAM_PATHS["en"]),
+                               name_en=(spec.get("name_en") or "").strip())
         path = _norm(module.root)
         _remember_module(path)
         return {"module": _module_entry(path), **outcome}
+
+    @_answer
+    def rename_module(self, path: str, spec: dict) -> dict:
+        """Change the module's name, short name and English name; the English one is what English exams print."""
+        folder = Path(path)
+        if not (folder / MODULE_FILE).exists():
+            raise Refusal("no_module", f"{folder} holds no module (module.toml is missing)", path=folder)
+        name, short_name = (spec.get("name") or "").strip(), (spec.get("short_name") or "").strip()
+        if not name:
+            raise Refusal("module_name_missing", "the module needs a name")
+        if not short_name:
+            raise Refusal("module_short_missing", "the module needs a short name")
+        module = Module.open(folder)
+        module.rename(name, short_name, spec.get("name_en") or "")
+        module.save()
+        return _module_entry(path)
 
     @_answer
     def open_module(self, path: str) -> dict:

@@ -12,6 +12,7 @@ export const HELP = {
       points: [
         "„Neues Modul“ legt einen Modulordner an und verbindet ihn mit einem Pool, „Ordner öffnen“ nimmt ein vorhandenes Modul auf, etwa nach dem Kopieren von einem anderen Rechner.",
         "Das aktuelle Modul steht oben in der Leiste; die Seiten Themen, Fragen und Klausuren zeigen immer dessen Pools und Klausuren. Oben in der Leiste wechselst du es auch.",
+        "Wird eine Klausur auf Englisch gestellt, druckt sie die englische Bezeichnung des Moduls. Du trägst sie beim Anlegen ein oder später im Menü des Moduls unter „Bezeichnung ändern“; fehlt sie, warnt die Klausur.",
         "An jedem Pool stehen seine Sprachen und die Zahl seiner Fragen. Beim Zeigen auf einen Pool erscheinen „Sprachen“, „Im Explorer zeigen“ und „Pool lösen“; das Lösen lässt die Fragen unberührt.",
       ],
       tour: [
@@ -19,7 +20,7 @@ export const HELP = {
         { target: "modules-open", title: "Ordner öffnen", text: "Nimmt einen Modulordner auf, der schon eine module.toml hat, zum Beispiel aus einem geteilten Ordner." },
         { target: "module-row", title: "Ein Modul", text: "Name, Kürzel und Ordner des Moduls. Das grüne „aktuell“ zeigt, mit welchem Modul die anderen Seiten arbeiten." },
         { target: "module-pools", title: "Seine Pools", text: "Jeder Pool mit Sprachen und Fragenzahl. Beim Zeigen darauf änderst du die Sprachen oder öffnest den Ordner im Explorer." },
-        { target: "module-menu", title: "Weitere Schritte", text: "Hier fügst du einen weiteren Pool hinzu, öffnest den Modulordner oder entfernst das Modul aus der Liste, ohne Dateien zu löschen." },
+        { target: "module-menu", title: "Weitere Schritte", text: "Hier änderst du Name, Kürzel und englische Bezeichnung, fügst einen weiteren Pool hinzu, öffnest den Modulordner oder entfernst das Modul aus der Liste, ohne Dateien zu löschen." },
         { target: "module-switch", title: "Aktuelles Modul", text: "Hier oben wechselst du jederzeit das Modul, mit dem Themen, Fragen und Klausuren arbeiten." },
       ],
     },
@@ -29,6 +30,7 @@ export const HELP = {
       points: [
         "“New module” creates a module folder and connects it to a pool; “Open folder” adds an existing module, for example one copied from another computer.",
         "The current module is shown in the top bar; the Concepts, Questions and Exams pages always show its pools and exams. You switch it in the top bar too.",
+        "An exam in English prints the module's English name. You enter it when creating the module or later in the module's menu under “Change name”; without it, the exam warns.",
         "Each pool shows its languages and its number of questions. Pointing at a pool shows “Languages”, “Show in Explorer” and “Detach pool”; detaching leaves the questions untouched.",
       ],
       tour: [
@@ -36,7 +38,7 @@ export const HELP = {
         { target: "modules-open", title: "Open folder", text: "Adds a module folder that already has a module.toml, for example from a shared folder." },
         { target: "module-row", title: "A module", text: "Its name, short name and folder. The green “current” shows which module the other pages work with." },
         { target: "module-pools", title: "Its pools", text: "Every pool with its languages and number of questions. Point at one to change its languages or open its folder." },
-        { target: "module-menu", title: "More steps", text: "Add another pool, open the module folder, or take the module off the list without deleting any file." },
+        { target: "module-menu", title: "More steps", text: "Change the name, short name and English name, add another pool, open the module folder, or take the module off the list without deleting any file." },
         { target: "module-switch", title: "Current module", text: "Up here you switch the module that Concepts, Questions and Exams work with, at any time." },
       ],
     },

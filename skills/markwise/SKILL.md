@@ -200,8 +200,9 @@ Vorschlag machen; entscheiden (`exam decide`) und Noten schreiben (`exam grade -
 | `markwise image rename <pool> <name> <neu>` | Bild umbenennen; alle Verweise folgen |
 | `markwise image replace <pool> <name> <datei>` | anderes Bild unter demselben Namen |
 | `markwise image delete <pool> <name>` | unbenutztes Bild löschen |
-| `markwise module init <ordner> --name --short-name --pool` | Modul anlegen |
+| `markwise module init <ordner> --name --short-name --name-en --pool` | Modul anlegen; `--name-en` ist die Bezeichnung, die eine englische Klausur druckt |
 | `markwise module show <ordner>` | Pools und Klausuren eines Moduls |
+| `markwise module set <ordner> --name --short-name --name-en` | Bezeichnungen ändern; `--name-en ""` entfernt die englische |
 | `markwise module add-pool <ordner> <pool>` | weiteren Pool anbinden |
 | `markwise module remove-pool <ordner> <pool>` | Pool lösen; der Pool bleibt |
 | `markwise exam new <modul> --title --date` | Klausur anlegen |

@@ -13,6 +13,7 @@
 
   let name = $state("");
   let shortName = $state("");
+  let nameEn = $state("");
   let shortTouched = $state(false);
   let folder = $state("");
   let pool = $state(blankPool());
@@ -24,6 +25,7 @@
     if (open) {
       name = "";
       shortName = "";
+      nameEn = "";
       shortTouched = false;
       folder = "";
       pool = { ...blankPool(), ...(preset ?? {}) };
@@ -58,7 +60,7 @@
     busy = true;
     error = "";
     try {
-      const result = await call("create_module", { name, short_name: shortName, folder, pool: $state.snapshot(pool) });
+      const result = await call("create_module", { name, short_name: shortName, name_en: nameEn, folder, pool: $state.snapshot(pool) });
       await refreshWorkspace();
       open = false;
       showToast(result.pool === "imported"
@@ -84,6 +86,10 @@
         <input class="input" bind:value={shortName} oninput={() => (shortTouched = true)} maxlength="8" title={t("newModule.shortHint")} />
       </label>
     </div>
+    <label class="field">
+      <span>{t("newModule.nameEn")}</span>
+      <input class="input" bind:value={nameEn} placeholder={t("newModule.nameEnPlaceholder")} title={t("newModule.nameEnHint")} />
+    </label>
     <FolderField label={t("newModule.folder")} bind:value={folder} describe={describeModuleFolder} />
 
     <h3 class="form-section">{t("pool.section")}</h3>

@@ -4,6 +4,7 @@
   import OpenFolderDialog from "../components/OpenFolderDialog.svelte";
   import AddPoolDialog from "../components/AddPoolDialog.svelte";
   import PoolLanguagesDialog from "../components/PoolLanguagesDialog.svelte";
+  import ModuleNameDialog from "../components/ModuleNameDialog.svelte";
   import Menu from "../components/Menu.svelte";
   import { call } from "../lib/api.js";
   import { errorText, t } from "../lib/i18n.svelte.js";
@@ -18,6 +19,8 @@
   let addPoolModule = $state(null);
   let languagesOpen = $state(false);
   let languagesPool = $state(null);
+  let nameOpen = $state(false);
+  let nameModule = $state(null);
 
   function newModule(preset = null) {
     newPreset = preset;
@@ -91,6 +94,7 @@
               {#if current}<span class="tag ok">{t("modules.current")}</span>{/if}
               {#if !m.exists}<span class="tag red">{t("modules.missing")}</span>{/if}
             </div>
+            {#if m.name_en}<span class="module-en" title={t("modules.nameEnHint")}><span class="lang-tag">EN</span>{m.name_en}</span>{/if}
             <span class="path"><Icon name="folder" />{m.path}</span>
             {#if m.exists}
               <ul class="pool-list" data-tour="module-pools">
@@ -124,6 +128,7 @@
             {/if}
             <span class="tour-anchor" data-tour="module-menu"><Menu label={m.name} items={[
               ...(m.exists ? [
+                { label: t("modules.rename"), icon: "edit", onclick: () => { nameModule = m; nameOpen = true; } },
                 { label: t("modules.addPool"), icon: "plus", onclick: () => { addPoolModule = m; addPoolOpen = true; } },
                 { label: t("modules.reveal"), icon: "folder", onclick: () => reveal(m.path) },
               ] : []),
@@ -140,3 +145,4 @@
 <OpenFolderDialog bind:open={openOpen} onpool={(path) => newModule({ mode: "existing", path })} />
 <AddPoolDialog bind:open={addPoolOpen} module={addPoolModule} />
 <PoolLanguagesDialog bind:open={languagesOpen} pool={languagesPool} />
+<ModuleNameDialog bind:open={nameOpen} module={nameModule} />

@@ -111,6 +111,26 @@ def test_create_module_with_a_new_pool(tmp_path):
     assert settings["current_module"] == result["module"]["path"] and settings["modules"] == [result["module"]["path"]]
 
 
+def test_a_module_keeps_an_english_name_and_can_be_renamed(tmp_path, capsys):
+    api = Api()
+    path = api.create_module({"name": "Erfundenes Modul", "short_name": "EM", "name_en": " Invented Module ",
+                              "folder": str(tmp_path / "module"),
+                              "pool": {"mode": "new", "path": str(tmp_path / "pool"), "name": "Pool", "languages": ["de"]}}
+                             )["data"]["module"]["path"]
+    assert Module.open(path).name_en == "Invented Module"
+    assert "name_en" in (tmp_path / "module" / "module.toml").read_text(encoding="utf-8")
+    entry = api.rename_module(path, {"name": "Anderes Modul", "short_name": "AM", "name_en": ""})["data"]
+    assert (entry["name"], entry["short_name"], entry["name_en"]) == ("Anderes Modul", "AM", "")
+    assert "name_en" not in (tmp_path / "module" / "module.toml").read_text(encoding="utf-8")
+    assert api.rename_module(path, {"name": " ", "short_name": "AM"})["code"] == "module_name_missing"
+    assert api.rename_module(str(tmp_path), {"name": "X", "short_name": "X"})["code"] == "no_module"
+    from markwise.cli import main
+    assert main(["module", "set", path, "--name-en", "Another Module", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["name_en"] == "Another Module"
+    module = Module.open(path)
+    assert (module.name, module.short_name, module.name_en) == ("Anderes Modul", "AM", "Another Module")
+
+
 def test_a_refused_pool_leaves_no_module_behind(tmp_path):
     api = Api()
     answer = api.create_module({"name": "M", "short_name": "M", "folder": str(tmp_path / "module"),
