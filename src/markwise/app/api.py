@@ -13,7 +13,8 @@ from pathlib import Path
 
 from .. import __version__, assist, booklet, catalog, editing, images, lifecycle, participants, scans, settings as user_settings
 from ..draw import blueprint_counts, draw, redraw
-from ..exam import ANSWER_MODES, SCORING_MODES, SHUFFLE_MODES, BlueprintRow, Exam, ExamQuestion, ExamSection, exams_of
+from ..exam import (ANSWER_MODES, SCORING_MODES, SHUFFLE_MODES, BlueprintRow, Exam, ExamQuestion, ExamSection,
+                    ExamVignette, exams_of)
 from ..freeze import FreezeError, freeze, unfreeze
 from ..importer import import_pool
 from ..module import EXAM_PATHS, MODULE_FILE, Module
@@ -667,8 +668,9 @@ class Api:
         module = Module.around(exam.root)
         entries = [{"section": item.id, "title": item.title, "note": item.note, "concept": item.concept,
                     "pool": str(module.pool_root(item.pool)) if item.concept else ""} if isinstance(item, ExamSection)
+                   else {"vignette": item.id, "pool": str(module.pool_root(item.pool))} if isinstance(item, ExamVignette)
                    else {"pool": str(module.pool_root(item.pool)), "id": item.id, "points": item.points}
-                   for item in exam.flat()]
+                   for item in exam.flat_together(module)]
         counts = blueprint_counts(exam, module)
         blueprint = [{"pool": str(module.pool_root(row.pool)), "concept": row.concept, "count": row.count,
                       "level": row.level, "points": row.points, **count} for row, count in zip(exam.blueprint, counts)]
@@ -741,9 +743,11 @@ class Api:
                                          float(row.get("points") or 0)))
             exam.blueprint = rows
         if "entries" in fields:
-            items: list[ExamQuestion | ExamSection] = []
+            items: list[ExamQuestion | ExamSection | ExamVignette] = []
             for e in fields["entries"]:
-                if "section" in e:
+                if e.get("vignette"):
+                    items.append(ExamVignette(exam.pool_ref(module, e["pool"]), str(e["vignette"])))
+                elif "section" in e:
                     concept = str(e.get("concept") or "")
                     items.append(ExamSection(str(e["section"] or exam.new_section_id()), str(e.get("title") or ""),
                                              str(e.get("note") or ""), pool=exam.pool_ref(module, e["pool"]) if concept else "",
@@ -752,6 +756,22 @@ class Api:
                     items.append(ExamQuestion(exam.pool_ref(module, e["pool"]), str(e["id"]), float(e["points"])))
             exam.set_flat(items)
             exam.keep_vignettes_together(module)
+        exam.save()
+        return self._exam_detail(exam)
+
+    @_answer
+    def assign_vignette(self, exam_path: str, pool_path: str, qid: str, vignette: str) -> dict:
+        """Let a question of the exam refer to a vignette, or to none with "": the question changes in its pool, and
+        in the exam it moves to the end of the vignette's block, or right behind the block it leaves."""
+        exam, module = self._open_exam(exam_path)
+        ref = exam.pool_ref(module, pool_path)
+        if not any((q.pool, q.id) == (ref, qid) for q in exam.questions):
+            raise Refusal("question_not_in_exam", f"{qid} is not in the exam", id=qid)
+        pool = Pool.open(pool_path)
+        if vignette and not pool.has_vignette(vignette):
+            raise Refusal("vignette_missing", f"the pool has no vignette {vignette}", id=vignette)
+        editing.save(pool, qid, {"vignette": vignette})
+        exam.place_in_vignette(module, ref, qid, vignette)
         exam.save()
         return self._exam_detail(exam)
 
@@ -785,6 +805,7 @@ class Api:
         new = redraw(exam, module, index)
         if new is None:
             raise Refusal("redraw_none", f"the pool has no other question for the place of {qid}", id=qid)
+        exam.keep_vignettes_together(module)
         exam.save()
         return {**self._exam_detail(exam), "old": qid, "new": new.id}
 

@@ -207,3 +207,72 @@ def test_the_command_line_looks_after_vignettes(setup, tmp_path, capsys):
     pool.vignette_path("im-vig-404").write_text("id: im-vig-404\ntext: {de: Nur deutsch}\n", encoding="utf-8")
     code, report = run("check", str(pool.root))
     assert code == 1 and any(f["params"].get("vignette") == "im-vig-404" for f in report["findings"])
+
+
+def test_a_vignette_is_an_element_of_the_exam(setup):
+    from markwise.exam import ExamSection, ExamVignette
+
+    module, pool, vid = setup
+    first, second = _released(pool, 2, vid)
+    loose = _released(pool, 2)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    for qid in (loose[0], first, loose[1], second):
+        exam.add(module, pool.root, qid)
+    flat = exam.flat()
+    # it comes in before the first of its questions, which follow it as one block
+    assert [x.id for x in flat] == [loose[0], vid, first, second, loose[1]]
+    assert isinstance(flat[1], ExamVignette)
+    exam.save()
+    again = Exam.open(exam.root)
+    assert [(type(x).__name__, x.id) for x in again.flat()] == [(type(x).__name__, x.id) for x in flat]
+
+    # moving the vignette takes its questions along; a question dropped elsewhere comes back into the block
+    ref = exam.questions[0].pool
+    items = [x for x in again.flat() if not isinstance(x, ExamVignette) and x.id not in (first, second)]
+    items += [ExamVignette(ref, vid), next(q for q in again.questions if q.id == first)]
+    items.insert(0, next(q for q in again.questions if q.id == second))
+    again.set_flat(items)
+    again.keep_vignettes_together(module)
+    assert [x.id for x in again.flat()] == [loose[0], loose[1], vid, second, first]  # in the order they stood
+
+    # an empty vignette at the end of one section stays there, before the next section
+    a, b = ExamSection("s1", "Part A"), ExamSection("s2", "Part B")
+    other = pool.new_vignette("Other", author="Examiner A", lang="en")
+    again.set_flat([a, *[q for q in again.questions if q.id in loose], ExamVignette(ref, other.id), b,
+                    ExamVignette(ref, vid), *[q for q in again.questions if q.id in (first, second)]])
+    again.save()
+    order = [x.id for x in Exam.open(exam.root).flat()]
+    assert order == ["s1", loose[0], loose[1], other.id, "s2", vid, second, first]
+    found = {f.code: f for f in again.check(module)}
+    assert found["exam_vignette_empty"].params["vignette"] == other.id
+    # a vignette named twice stays once
+    again.set_flat([*again.flat(), ExamVignette(ref, vid)])
+    again.keep_vignettes_together(module)
+    assert [x.id for x in again.flat()].count(vid) == 1
+
+
+def test_a_question_is_given_to_a_vignette_from_the_exam(setup):
+    from markwise.app.api import Api
+
+    module, pool, vid = setup
+    first, second = _released(pool, 2, vid)
+    loose = _released(pool, 2)
+    exam = Exam.create(module, "Mock Exam", "2027-01-21", "en", "inline", author="")
+    for qid in (first, second, *loose):
+        exam.add(module, pool.root, qid)
+    exam.save()
+    api = Api()
+    detail = api.assign_vignette(str(exam.root), str(pool.root), loose[1], vid)["data"]
+    order = [e.get("vignette") or e.get("id") for e in detail["entries"]]
+    assert order == [vid, first, second, loose[1], loose[0]]
+    assert pool.find(loose[1]).get("vignette") == vid and pool.find(loose[1]).status == "released"
+    # and taken from it again: right behind the block
+    detail = api.assign_vignette(str(exam.root), str(pool.root), first, "")["data"]
+    assert [e.get("vignette") or e.get("id") for e in detail["entries"]] == [vid, second, loose[1], first, loose[0]]
+    assert "vignette" not in pool.find(first).data
+    assert api.assign_vignette(str(exam.root), str(pool.root), first, "nope")["code"] == "vignette_missing"
+    # an empty vignette comes in through the entries like a section
+    other = pool.new_vignette("Other", author="Examiner A", lang="en")
+    entries = detail["entries"] + [{"vignette": other.id, "pool": str(pool.root)}]
+    detail = api.update_exam(str(exam.root), {"entries": entries})["data"]
+    assert detail["entries"][-1] == {"vignette": other.id, "pool": str(pool.root)}

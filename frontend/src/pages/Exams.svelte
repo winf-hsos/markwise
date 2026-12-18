@@ -12,7 +12,7 @@
   import { call } from "../lib/api.js";
   import { errorText, findingText, t, tn } from "../lib/i18n.svelte.js";
   import { formatDate, formatTime, formatTotal } from "../lib/time.js";
-  import { app, showToast } from "../lib/state.svelte.js";
+  import { app, pending, showToast } from "../lib/state.svelte.js";
   import { recall, remember } from "../lib/viewstate.svelte.js";
   import { ensureQuestions, questionsOf, refreshQuestions } from "../lib/questions.svelte.js";
   import QuestionSheet from "../components/QuestionSheet.svelte";
@@ -119,57 +119,74 @@
 
   // --- the exam's questions ------------------------------------------------------------------
 
-  // The exam as one list: sections where they start, questions with their row from the pools and their number,
-  // counted straight through the sections.
+  // The exam as one list: sections and vignettes where they start, questions with their row from the pools and their
+  // number, counted straight through. A vignette is a situation several questions refer to; the booklet prints it
+  // once, and its questions follow it as one block (`sceneK`), which the core keeps together.
+  const isQuestion = (e) => e.section == null && !e.vignette;
   const entries = $derived.by(() => {
     let n = 0;
     let within = null; // the section the questions belong to, from its heading to the next
-    return (current?.entries ?? []).map((e) => (e.section != null
-      ? { ...e, kind: "section", k: (within = `section:${e.section}`) }
-      : { ...e, kind: "question", k: key(e.pool, e.id), row: rows.get(key(e.pool, e.id)), number: ++n, sectionK: within }));
+    let scene = null; // the vignette whose block is open, from its heading to its last question
+    return (current?.entries ?? []).map((e) => {
+      if (e.section != null) {
+        scene = null;
+        return { ...e, kind: "section", k: (within = `section:${e.section}`) };
+      }
+      if (e.vignette) {
+        scene = `${e.pool}|${e.vignette}`;
+        return { ...e, kind: "vignette", k: `vignette:${scene}`, scene, sectionK: within };
+      }
+      const row = rows.get(key(e.pool, e.id));
+      if (scene && scene !== (row?.vignette ? `${e.pool}|${row.vignette}` : null)) scene = null;
+      return { ...e, kind: "question", k: key(e.pool, e.id), row, number: ++n, sectionK: within,
+        sceneK: scene ? `vignette:${scene}` : null };
+    });
   });
   const asked = $derived(entries.filter((e) => e.kind === "question"));
   const inExam = $derived(new Set(asked.map((e) => e.k)));
-  // Vignettes: a block of questions referring to the same situation, which the booklet prints once before them.
-  const sceneOf = (e) => (e?.row?.vignette ? `${e.pool}|${e.row.vignette}` : null);
-  const sceneStarts = $derived.by(() => {
-    const out = {}; // the key of the block's first question -> the numbers of its questions
-    let open = null;
-    for (const e of asked) {
-      const scene = sceneOf(e);
-      if (scene && open && open.scene === scene) open.numbers.push(e.number);
-      else open = scene ? (out[e.k] = { scene, numbers: [e.number] }) : null;
-    }
+  const sceneRows = $derived(new Map((store.vignettes ?? []).map((v) => [`${v.pool}|${v.id}`, v])));
+  const scenesInExam = $derived(new Set(entries.filter((e) => e.kind === "vignette").map((e) => e.scene)));
+  // The numbers of each vignette's questions, by the key of its entry.
+  const blocks = $derived.by(() => {
+    const out = {};
+    for (const e of entries) if (e.kind === "vignette") out[e.k] = [];
+    for (const e of asked) if (e.sceneK) out[e.sceneK]?.push(e.number);
     return out;
   });
-  const sceneRows = $derived(new Map((store.vignettes ?? []).map((v) => [`${v.pool}|${v.id}`, v])));
-  // a vignette is read once, however many of its questions the exam asks
-  const sceneSeconds = $derived([...new Set(asked.map(sceneOf).filter(Boolean))]
-    .reduce((sum, s) => sum + (sceneRows.get(s)?.time_seconds ?? 0), 0));
+  const vignetteTitle = (e) => sceneRows.get(e.scene)?.title || e.vignette;
+  // a vignette is read once, however many of its questions the exam asks; one without questions is not printed
+  const sceneSeconds = $derived(entries.filter((e) => e.kind === "vignette" && blocks[e.k]?.length)
+    .reduce((sum, e) => sum + (sceneRows.get(e.scene)?.time_seconds ?? 0), 0));
   const seconds = $derived(asked.reduce((sum, e) => sum + (e.row?.time_seconds ?? 0), 0) + sceneSeconds);
   const refersTo = (numbers) => (numbers.length === 1
     ? (printWords?.vignette_one ?? "{n}").replace("{n}", numbers[0])
     : (printWords?.vignette_many ?? "{first}–{last}").replace("{first}", numbers[0]).replace("{last}", numbers.at(-1)));
   const withoutTime = $derived(asked.filter((e) => e.row && e.row.time_seconds == null).length);
   const points = $derived(asked.reduce((sum, e) => sum + Number(e.points || 0), 0));
-  // Points and time of each section, from its questions up to the next section.
+  // Points and time of each section, from its questions up to the next section; a vignette's reading time counts
+  // once its first question comes.
   const totals = $derived.by(() => sectionTotals(entries));
   function sectionTotals(list) {
     const out = {};
     let open = null;
+    let reading = 0;
     for (const e of list) {
-      if (e.kind === "section" || e.section) out[(open = e.k)] = { points: 0, seconds: 0, count: 0 };
+      if (e.kind === "section") out[(open = e.k)] = { points: 0, seconds: 0, count: 0 };
+      else if (e.kind === "vignette") reading = sceneRows.get(e.scene)?.time_seconds ?? 0;
       else if (open) {
         out[open].count += 1;
         out[open].points += Number(e.points || 0);
-        out[open].seconds += e.row?.time_seconds ?? e.seconds ?? 0;
+        out[open].seconds += (e.row?.time_seconds ?? e.seconds ?? 0) + (e.sceneK ? reading : 0);
       }
+      if (e.kind === "question") reading = 0;
     }
     return out;
   }
   const findingsFor = (id) => (current?.findings ?? []).filter((f) => f.question === id && f.severity !== "note");
   const sectionFindings = (id) => (current?.findings ?? []).filter((f) => f.params?.section === id);
-  const examFindings = $derived((current?.findings ?? []).filter((f) => (!f.question || f.severity === "note") && !f.params?.section));
+  const vignetteFindings = (id) => (current?.findings ?? []).filter((f) => !f.question && f.params?.vignette === id);
+  const examFindings = $derived((current?.findings ?? []).filter((f) => (!f.question || f.severity === "note") && !f.params?.section
+    && !(!f.question && f.params?.vignette)));
   // A text for one line: without the marks of bold, italic and code.
   const plain = (text) => text.replace(/\*\*|`/g, "").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2");
   // A question's text in the exam's language; where it has none, in the interface's language, marked as missing.
@@ -192,6 +209,7 @@
 
   const plainEntries = (list) => list.map((e) => (e.section != null
     ? { section: e.section, title: e.title ?? "", note: e.note ?? "", pool: e.pool ?? "", concept: e.concept ?? "" }
+    : e.vignette ? { vignette: e.vignette, pool: e.pool }
     : { pool: e.pool, id: e.id, points: Number(e.points) }));
 
   // A new section: the first one opens the exam, so that every question belongs to it; any further one starts at
@@ -285,20 +303,132 @@
     removeAt(current.entries.findIndex((e) => e.pool === row.pool && e.id === row.id));
   }
 
-  function removeAt(index) {
+  // A vignette leaves the exam with its questions; the core would bring it back for any of them left behind.
+  async function removeAt(index) {
     if (guard()) return;
-    current.entries = current.entries.filter((_, i) => i !== index);
+    const [from, to] = span(index);
+    const entry = entries[index];
+    const count = to - from - 1;
+    if (entry.kind === "vignette" && count && !(await ask({ title: t("vig.removeTitle"),
+      message: t(count === 1 ? "vig.removeMessage1" : "vig.removeMessage", { title: vignetteTitle(entry), n: count }), action: t("exams.remove"), danger: true }))) return;
+    current.entries = current.entries.filter((_, i) => i < from || i >= to);
     save({ entries: plainEntries(current.entries) });
   }
 
+  // The entries that move as one from `index`: a vignette with its questions, or the one entry.
+  function span(index) {
+    let end = index + 1;
+    if (entries[index]?.kind === "vignette") while (entries[end]?.sceneK === entries[index].k) end += 1;
+    return [index, end];
+  }
+
+  // One step up or down: past the neighbour, or past a whole vignette; a question of a vignette only within it.
   function move(index, step) {
     if (guard()) return;
+    const entry = entries[index];
+    const units = [];
+    if (entry.kind === "question" && entry.sceneK) {
+      entries.forEach((e, i) => e.kind === "question" && e.sceneK === entry.sceneK && units.push([i, i + 1]));
+    } else {
+      for (let i = 0; i < entries.length; i = units.at(-1)[1]) units.push(span(i));
+    }
+    const at = units.findIndex(([a]) => a === index);
+    const other = units[at + step];
+    if (at < 0 || !other) return;
+    const [a, b] = step < 0 ? [other, units[at]] : [units[at], other];
+    const list = current.entries;
+    current.entries = [...list.slice(0, a[0]), ...list.slice(b[0], b[1]), ...list.slice(a[0], a[1]), ...list.slice(b[1])];
+    save({ entries: plainEntries(current.entries) });
+  }
+
+  // --- vignettes in the exam ----------------------------------------------------------------------------
+  //
+  // A vignette comes into the exam with its first question, or alone from the menu above the exam, and questions
+  // are given to it by dropping them on it. Giving a question to a vignette, or taking it from one, changes the
+  // question in its pool, so it asks first.
+
+  function addVignette(v) {
+    if (guard()) return;
     const list = [...current.entries];
-    const target = index + step;
-    if (target < 0 || target >= list.length) return;
-    [list[index], list[target]] = [list[target], list[index]];
+    const start = filling ? entries.findIndex((e) => e.k === filling.k) : -1;
+    const next = start < 0 ? -1 : entries.findIndex((e, i) => i > start && e.kind === "section");
+    const entry = { vignette: v.id, pool: v.pool };
+    list.splice(start < 0 || next < 0 ? list.length : next, 0, entry);
     current.entries = list;
-    save({ entries: plainEntries(list) });
+    save({ entries: plainEntries(list) }).then((done) => done && landed(entry));
+  }
+
+  function openVignettePick(event) {
+    if (guard()) return;
+    const free = (store.vignettes ?? []).filter((v) => !scenesInExam.has(`${v.pool}|${v.id}`))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    const several = new Set(free.map((v) => v.pool)).size > 1;
+    const box = event.currentTarget.getBoundingClientRect();
+    rowMenu = {
+      x: box.right, y: box.bottom + 4, right: true, opener: event.currentTarget,
+      items: free.length
+        ? free.map((v) => ({ label: v.title, icon: "vignette", hint: several ? v.pool_name : "",
+            title: t(v.questions.length === 1 ? "vig.questions1" : "vig.questionsN", { n: v.questions.length }), onclick: () => addVignette(v) }))
+        : [{ label: t((store.vignettes ?? []).length ? "vig.allInExam" : "vig.noneInModule"), disabled: true }],
+    };
+  }
+
+  async function giveToVignette(entry, line, list) {
+    const row = rows.get(key(entry.pool, entry.id));
+    const title = sceneRows.get(line.scene)?.title || line.vid;
+    if (!(await ask({ title: t("vig.giveTitle"), action: t("vig.give"),
+      message: t(row?.status === "released" ? "vig.giveMessageReleased" : "vig.giveMessage", { id: entry.id, title }) }))) return;
+    if (list && !(await save({ entries: plainEntries(list) }))) return; // a question from the list comes in first
+    try {
+      current = await call("assign_vignette", current.path, entry.pool, entry.id, line.vid);
+      if (row) Object.assign(row, { vignette: line.vid, vignette_title: title }); // shown at once; read again below
+      showToast(t("vig.given", { id: entry.id, title }));
+      refreshQuestions(modulePath);
+      landed(entry);
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  }
+
+  async function takeFromVignette(pool, id) {
+    if (guard()) return;
+    const row = rows.get(key(pool, id));
+    if (!(await ask({ title: t("vig.takeTitle"), action: t("vig.take"),
+      message: t("vig.takeMessage", { id, title: row?.vignette_title ?? "" }) }))) return;
+    try {
+      current = await call("assign_vignette", current.path, pool, id, "");
+      if (row) Object.assign(row, { vignette: "", vignette_title: "" });
+      showToast(t("vig.taken", { id }));
+      refreshQuestions(modulePath);
+      markLanded(key(pool, id));
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  }
+
+  function vignetteActions(index) {
+    const entry = entries[index];
+    const v = sceneRows.get(entry.scene);
+    const others = v ? questions.filter((q) => q.pool === entry.pool && q.vignette === entry.vignette && q.status !== "retired"
+      && !inExam.has(key(q.pool, q.id))).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })) : [];
+    return [
+      { label: t("vig.addAll", { n: others.length }), icon: "plus", disabled: locked || !others.length, onclick: () => addMany(others) },
+      { label: t("vig.open"), icon: "edit", disabled: !v, onclick: () => {
+        pending.vignette = { pool: entry.pool, id: entry.vignette };
+        location.hash = "#/vignettes";
+      } },
+      null,
+      { label: t("exams.remove"), icon: "trash", danger: true, disabled: locked, onclick: () => removeAt(index) },
+    ];
+  }
+
+  function openVignetteMenu(event, index) {
+    if (drag) return;
+    event.preventDefault();
+    const button = event.type === "contextmenu" ? null : event.currentTarget;
+    const box = button?.getBoundingClientRect();
+    rowMenu = { x: box ? box.right : event.clientX, y: box ? box.bottom + 4 : event.clientY, right: Boolean(box),
+      opener: button, items: vignetteActions(index) };
   }
 
   function setPoints(index, value) {
@@ -326,7 +456,7 @@
     const value = Math.round(Number(pointsValue) * 2) / 2; // half points at most, as for a single question
     if (!(value >= 0)) return;
     clearTimeout(saving);
-    const list = current.entries.map((e) => (e.section == null
+    const list = current.entries.map((e) => (isQuestion(e)
       && (pointsKind === "all" || kindOf(rows.get(key(e.pool, e.id))) === pointsKind) ? { ...e, points: value } : e));
     current.entries = list;
     pointsOpen = false;
@@ -486,18 +616,26 @@
     if (!drag) return;
     drag.x = event.clientX;
     drag.y = event.clientY;
-    drag.target = targetAt(drag.x, drag.y);
+    aim(drag.x, drag.y);
   }
 
   function begin(event) {
     const entry = pressed.kind === "move" ? entries[pressed.index] : null;
+    const what = entry?.kind ?? "question";
     const row = entry ? entry.row : pressed.row;
+    const pool = (entry ?? row).pool;
+    // a question of a vignette that is in the exam stays in its block; one of another vignette cannot be given to one
+    const own = what === "question" && row?.vignette ? `vignette:${pool}|${row.vignette}` : null;
+    const [from, to] = entry ? span(pressed.index) : [-1, 0];
     drag = {
-      kind: pressed.kind, index: pressed.index ?? -1, row: pressed.row ?? null, section: entry?.kind === "section",
-      id: entry?.kind === "section" ? entry.title : (entry ?? row).id, pool: (entry ?? row).pool, k: entry?.k,
-      type: entry?.kind === "section" ? "section" : row?.type, stem: entry?.kind === "section" ? entry.note : stemOf(row),
+      kind: pressed.kind, what, index: pressed.index ?? -1, count: to - from, row: pressed.row ?? null, pool, k: entry?.k,
+      section: what === "section", vignette: what === "vignette", own, bound: own && entries.some((e) => e.k === own) ? own : null,
+      id: what === "section" ? entry.title : what === "vignette" ? vignetteTitle(entry) : (entry ?? row).id,
+      type: what === "question" ? row?.type : what, stem: what === "section" ? entry.note
+        : what === "vignette" ? t(to - from - 1 === 1 ? "exams.question1" : "exams.questionsN", { n: to - from - 1 }) : stemOf(row),
       seconds: row?.time_seconds ?? 0, points: entry ? Number(entry.points ?? 0) : suggest(row?.time_seconds),
-      x: event.clientX, y: event.clientY, target: pressed.kind === "move" ? pressed.index : null, ready: false,
+      x: event.clientX, y: event.clientY, target: pressed.kind === "move" ? pressed.index : null, onto: null,
+      scene: entry?.sceneK ?? null, ready: false,
     };
     document.body.classList.add("dragging");
     // Once the exam has folded, the grabbed line sits under the pointer again: by scrolling, and where the folded
@@ -516,24 +654,71 @@
       tick().then(() => {
         if (!drag) return;
         drag.ready = true;
-        drag.target = targetAt(drag.x, drag.y);
+        aim(drag.x, drag.y);
       });
     });
     requestAnimationFrame(scrollAtEdge);
   }
 
-  // Where the question would land: the number of folded questions whose middle lies above the pointer.
-  function targetAt(x, y) {
-    if (!listEl) return null;
-    if (!drag.ready) return drag.target;
+  // Where the held thing would land: after the folded lines whose middle lies above the pointer, as far as the
+  // vignettes allow. A question of a vignette stays in its block, and nothing else lands inside one. Held over the
+  // middle of a heading, a question or vignette goes to the end of that section; a question without a vignette held
+  // over a vignette, or inside its block, is given to it (`onto`) and lands at the end of the block.
+  // The vignette whose block a place among the lines is inside of: right behind its heading, or between two of its
+  // questions.
+  function inside(rest, n) {
+    const before = rest[n - 1];
+    if (before?.kind === "vignette") return before.k;
+    return before?.sceneK && rest[n]?.sceneK === before.sceneK ? before.sceneK : null;
+  }
+
+  function aim(x, y) {
+    if (!listEl || !drag?.ready) return;
     const box = listEl.getBoundingClientRect();
-    if (x < box.left || x > box.right || y < box.top || y > box.bottom) return drag.kind === "move" ? drag.target : null;
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
+      if (drag.kind !== "move") Object.assign(drag, { target: null, onto: null, scene: null });
+      return;
+    }
+    const els = [...listEl.querySelectorAll(".entry-compact:not(.drop-slot)")];
+    const rest = folded.filter((l) => !l.slot); // the lines as the elements show them
     let n = 0;
-    for (const el of listEl.querySelectorAll(".entry-compact:not(.drop-slot)")) {
+    let over = -1;
+    let middle = false;
+    els.forEach((el, i) => {
       const r = el.getBoundingClientRect();
       if (r.top + r.height / 2 < y) n += 1;
+      if (y >= r.top && y < r.bottom) [over, middle] = [i, Math.abs(y - (r.top + r.height / 2)) < r.height / 4];
+    });
+    const end = (k) => { // the place behind the block of a vignette
+      let e = rest.findIndex((l) => l.k === k) + 1;
+      while (e < rest.length && rest[e].sceneK === k) e += 1;
+      return e;
+    };
+    const head = middle ? rest[over] : null;
+    let onto = null;
+    let scene = null;
+    let target = n;
+    if (drag.bound) {
+      const start = rest.findIndex((l) => l.k === drag.bound) + 1;
+      target = Math.min(Math.max(n, start), end(drag.bound));
+      scene = drag.bound;
+    } else if (head?.kind === "section" && drag.what !== "section") {
+      target = rest.findIndex((l, i) => i > over && l.kind === "section");
+      if (target < 0) target = rest.length;
+      onto = head.k;
+    } else if (head?.kind === "vignette" && drag.what === "question" && !drag.own && head.pool === drag.pool) {
+      target = end(head.k);
+      [onto, scene] = [head.k, head.k];
+    } else if (inside(rest, n)) {
+      const k = inside(rest, n);
+      const vignette = rest.find((l) => l.k === k);
+      if (drag.what === "question" && !drag.own && vignette.pool === drag.pool) [target, onto, scene] = [end(k), k, k];
+      else {
+        const start = rest.indexOf(vignette);
+        target = n - start <= end(k) - n ? start : end(k);
+      }
     }
-    return n;
+    Object.assign(drag, { target, onto, scene });
   }
 
   // Near the upper or lower edge of the exam, the exam scrolls by itself, the faster the closer.
@@ -546,7 +731,7 @@
         : drag.y > box.bottom - edge ? (drag.y - box.bottom + edge) / 4 : 0;
       if (step) {
         listEl.scrollTop += Math.max(-24, Math.min(24, step));
-        drag.target = targetAt(drag.x, drag.y);
+        aim(drag.x, drag.y);
       }
     }
     requestAnimationFrame(scrollAtEdge);
@@ -563,14 +748,19 @@
     if (!done || done.target == null) return;
     const list = [...current.entries];
     anchor = 0;
-    const moved = done.kind === "move" ? list.splice(done.index, 1)[0]
-      : { pool: done.row.pool, id: done.row.id, points: done.points };
-    list.splice(done.target, 0, moved);
+    const moved = done.kind === "move" ? list.splice(done.index, done.count)
+      : [{ pool: done.row.pool, id: done.row.id, points: done.points }];
+    list.splice(done.target, 0, ...moved);
+    const line = done.onto?.startsWith("vignette:") ? entries.find((e) => e.k === done.onto) : null;
+    if (line && done.what === "question") {
+      giveToVignette(moved[0], { scene: line.scene, vid: line.vignette }, done.kind === "add" ? list : null);
+      return;
+    }
     if (!(done.kind === "move" && done.target === done.index)) {
       current.entries = list;
       save({ entries: plainEntries(list) });
     }
-    landed(moved);
+    landed(moved[0]);
   }
 
   function onDragKey(event) {
@@ -581,7 +771,8 @@
     release();
   }
 
-  const landed = (entry) => markLanded(entry.section != null ? `section:${entry.section}` : key(entry.pool, entry.id));
+  const landed = (entry) => markLanded(entry.section != null ? `section:${entry.section}`
+    : entry.vignette ? `vignette:${entry.pool}|${entry.vignette}` : key(entry.pool, entry.id));
 
   async function markLanded(k) {
     const within = entries.find((e) => e.k === k)?.sectionK;
@@ -600,26 +791,38 @@
       const found = findingsFor(id);
       return found.some((f) => f.severity === "error") ? "error" : found.length ? "warning" : "";
     };
+    const held = (index) => drag?.kind === "move" && index >= drag.index && index < drag.index + drag.count;
     const list = entries
       .map((e, index) => ({ e, index }))
-      .filter(({ index }) => !(drag?.kind === "move" && index === drag.index))
+      .filter(({ index }) => !held(index))
       .map(({ e, index }) => (e.kind === "section"
-        ? { k: e.k, index, section: true, id: e.title, stem: e.note }
-        : { k: e.k, index, id: e.id, type: e.row?.type, stem: plain(stemOf(e.row)), points: Number(e.points),
-            seconds: e.row?.time_seconds ?? 0, timed: e.row?.time_seconds != null, severity: severity(e.id) }));
+        ? { k: e.k, index, kind: "section", section: true, id: e.title, stem: e.note }
+        : e.kind === "vignette"
+        ? { k: e.k, index, kind: "vignette", scene: e.scene, vid: e.vignette, pool: e.pool, id: vignetteTitle(e),
+            reading: sceneRows.get(e.scene)?.time_seconds ?? 0, severity: vignetteFindings(e.vignette).some((f) => f.severity === "error") ? "error"
+              : vignetteFindings(e.vignette).length ? "warning" : "" }
+        : { k: e.k, index, kind: "question", sceneK: e.sceneK, id: e.id, type: e.row?.type, stem: plain(stemOf(e.row)),
+            points: Number(e.points), seconds: e.row?.time_seconds ?? 0, timed: e.row?.time_seconds != null, severity: severity(e.id) }));
     if (drag && drag.target != null) {
-      list.splice(drag.target, 0, drag.section
-        ? { k: drag.k, slot: true, section: true, id: drag.id, stem: drag.stem }
-        : { k: "slot", slot: true, id: drag.id, type: drag.type, stem: drag.stem, points: drag.points, seconds: drag.seconds });
+      list.splice(drag.target, 0, drag.what === "question"
+        ? { k: "slot", slot: true, kind: "question", sceneK: drag.scene, id: drag.id, type: drag.type, stem: drag.stem,
+            points: drag.points, seconds: drag.seconds }
+        : { k: drag.k, slot: true, kind: drag.what, section: drag.section, id: drag.id, stem: drag.stem });
     }
     let n = 0;
-    const numbered = list.map((x) => (x.section ? x : { ...x, number: ++n }));
+    let inSection = false;
+    const numbered = list.map((x) => {
+      if (x.kind === "section") inSection = true;
+      const depth = x.kind === "section" ? 0 : (inSection ? 1 : 0) + (x.sceneK ? 1 : 0);
+      return x.kind === "question" ? { ...x, depth, number: ++n } : { ...x, depth };
+    });
     const sums = sectionTotals(numbered);
     // In the outline a folded section hides its lines; while something is held, everything is there to land in.
     let hidden = false;
     return numbered
-      .map((x) => (x.section ? { ...x, sum: sums[x.k], closed: !drag && closed.includes(x.k) } : x))
-      .filter((x) => (x.section ? ((hidden = x.closed), true) : !hidden));
+      .map((x) => (x.kind === "section" ? { ...x, sum: sums[x.k], closed: !drag && closed.includes(x.k) }
+        : x.kind === "vignette" && !x.slot ? { ...x, numbers: numbered.filter((l) => l.sceneK === x.k).map((l) => l.number) } : x))
+      .filter((x) => (x.kind === "section" ? ((hidden = x.closed), true) : !hidden));
   });
 
   // Up and down on a focused handle move the question without a mouse.
@@ -642,7 +845,7 @@
   $effect(() => {
     const lang = current?.language;
     const version = store.version;
-    const refs = (current?.entries ?? []).filter((e) => e.section == null).map((e) => ({ pool: e.pool, id: e.id }));
+    const refs = (current?.entries ?? []).filter(isQuestion).map((e) => ({ pool: e.pool, id: e.id }));
     untrack(() => {
       if (!current) return;
       const stamp = `${current.path}|${lang}|${version}`;
@@ -848,6 +1051,10 @@
     items.push(inside
       ? { label: t("exams.remove"), icon: "trash", danger: true, disabled: locked, onclick: () => removeAt(entryIndex) }
       : { label: t("exams.add"), icon: "plus", disabled: locked || !row, onclick: () => add(row) });
+    if (row?.vignette && inside) {
+      items.push({ label: t("vig.take"), icon: "undo", disabled: locked, title: t("vig.takeHint", { title: row.vignette_title }),
+        onclick: () => takeFromVignette(pool, id) });
+    }
     if (row?.vignette) {
       const others = siblings(row).filter((q) => !inExam.has(key(q.pool, q.id)));
       items.push({ label: t("vig.addAll", { n: others.length }), icon: "vignette", disabled: locked || !others.length,
@@ -1245,6 +1452,8 @@
             {#if !drag}
               <span class="pane-actions">
                 <button class="btn btn-small ghost" data-tour="exam-section" title={t("exams.addSectionHint")} disabled={locked} onclick={addSection}><Icon name="plus" />{t("exams.addSection")}</button>
+                <button class="btn btn-small ghost" data-tour="exam-vignette" title={t("vig.addHint")} disabled={locked} aria-haspopup="menu"
+                  onclick={openVignettePick}><Icon name="plus" />{t("vig.addToExam")}</button>
                 {#if !outline}
                   <button class="icon-btn small-icon" class:on={brief} aria-pressed={brief} title={t(brief ? "exams.showAnswers" : "exams.hideAnswers")}
                     aria-label={t(brief ? "exams.showAnswers" : "exams.hideAnswers")} onclick={() => showBrief(!brief)}><Icon name={brief ? "unfold" : "fold"} /></button>
@@ -1260,13 +1469,21 @@
           {#if drag || outline}
             <ol class="exam-entries compact" class:held={drag} style:padding-top="{anchor}px">
               {#each folded as x (x.k)}
-                <li class="entry-compact" class:section-compact={x.section} class:drop-slot={x.slot} class:landed={landedKey === x.k}
-                  class:line={outline && !drag} data-key={x.k} animate:flip={{ duration: 160 }}
+                <li class="entry-compact" class:section-compact={x.kind === "section"} class:vignette-compact={x.kind === "vignette"}
+                  class:drop-slot={x.slot} class:landed={landedKey === x.k} class:onto={drag?.onto === x.k}
+                  class:line={outline && !drag} data-key={x.k} data-kind={x.kind} animate:flip={{ duration: 160 }} style:margin-left="{x.depth * 18}px"
                   role={outline && !drag ? "button" : null} tabindex={outline && !drag ? 0 : null}
                   onpointerdown={(e) => outline && !drag && pressLine(e, x)}
-                  oncontextmenu={(e) => outline && !drag && !x.section && !x.slot && openRowMenu(e, entries[x.index].pool, x.id, x.index)}
+                  oncontextmenu={(e) => outline && !drag && !x.slot && (x.kind === "vignette" ? openVignetteMenu(e, x.index)
+                    : x.kind === "question" && openRowMenu(e, entries[x.index].pool, x.id, x.index))}
                   onkeydown={(e) => outline && e.key === "Enter" && openLine(x)}>
-                  {#if x.section}
+                  {#if x.kind === "vignette"}
+                    <span class="type-icon vignette-icon"><Icon name="vignette" /></span>
+                    <span class="compact-title">{x.id}</span>
+                    {#if x.severity}<i class="line-dot {x.severity}" title={t(`sev.${x.severity}`)}></i>{/if}
+                    <span class="compact-stem">{x.slot ? x.stem : x.numbers?.length ? refersTo(x.numbers) : t("vig.emptyInExam")}</span>
+                    {#if outline && x.reading}<span class="compact-time">{formatTime(x.reading)}</span>{/if}
+                  {:else if x.section}
                     {#if outline && !drag}<span class="fold-toggle" class:shut={x.closed} title={t(x.closed ? "exams.openSection" : "exams.closeSection")}><Icon name="chevron" /></span>{/if}
                     <span class="compact-title">{x.id || t("exams.sectionTitle")}</span>
                     <span class="compact-stem">{x.closed && x.sum ? t(x.sum.count === 1 ? "exams.question1" : "exams.questionsN", { n: x.sum.count }) : x.stem}</span>
@@ -1316,28 +1533,50 @@
                 {/if}
                 {#each sectionFindings(entry.section) as f}<span class="entry-finding {f.severity}">{findingText(f)}</span>{/each}
               </li>
-              {:else if !closed.includes(entry.sectionK)}
-              {@const item = rendered[entry.k]}
-              {@const block = sceneStarts[entry.k]}
-              {#if block}
-                {@const scene = item?.vignette}
-                <li class="exam-vignette">
-                  <div class="vignette-box">
-                    <div class="vignette-box-head"><Icon name="vignette" /><b>{scene?.title || entry.row?.vignette_title}</b>
-                      <span class="muted small">{refersTo(block.numbers)}</span></div>
-                    {#if scene && !brief}
+              {:else if entry.kind === "vignette"}
+              {#if !closed.includes(entry.sectionK)}
+              {@const first = entries.find((x) => x.sceneK === entry.k)}
+              {@const scene = first ? rendered[first.k]?.vignette : null}
+              {@const v = sceneRows.get(entry.scene)}
+              {@const numbers = blocks[entry.k] ?? []}
+              <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+              <li class="exam-vignette" class:in-section={entry.sectionK} class:landed={landedKey === entry.k} data-key={entry.k}
+                oncontextmenu={(e) => openVignetteMenu(e, i)}>
+                <div class="vignette-box" class:missing={!v}>
+                  <div class="vignette-box-head">
+                    <button class="drag-handle" title={t("vig.dragHandle")} aria-label={t("vig.dragHandle")}
+                      onpointerdown={(e) => pressHandle(e, i)} onkeydown={(e) => onHandleKey(e, i)}><Icon name="grip" /></button>
+                    <span class="vignette-icon"><Icon name="vignette" /></span>
+                    <b>{scene?.title || vignetteTitle(entry)}</b>
+                    <span class="muted small">{numbers.length ? refersTo(numbers) : t("vig.emptyInExam")}</span>
+                    <span class="entry-tools">
+                      <button class="icon-btn small-icon row-more" title={t("exams.rowMenu")} aria-label={t("exams.rowMenu")} aria-haspopup="menu"
+                        onclick={(e) => openVignetteMenu(e, i)}><Icon name="more" /></button>
+                      <button class="icon-btn small-icon danger" title={t("vig.removeHint")} aria-label={t("vig.removeHint")} disabled={locked} onclick={() => removeAt(i)}><Icon name="trash" /></button>
+                    </span>
+                  </div>
+                  {#each vignetteFindings(entry.vignette) as f}<span class="entry-finding {f.severity}">{findingText(f)}</span>{/each}
+                  {#if !brief}
+                    {#if scene}
                       <div class="vignette-box-text">{@html inline(scene.text)}</div>
                       {#if scene.figures?.length}
                         <div class="figures" style="--columns: {scene.figures.length > 1 ? scene.image_columns ?? 1 : 1}">
                           {#each scene.figures as f (f.name)}<figure class="figure"><img src={f.data} alt={t("q.image")} /></figure>{/each}
                         </div>
                       {/if}
+                    {:else if v?.text}
+                      <div class="vignette-box-text">{@html inline(v.text)}</div>
                     {/if}
-                  </div>
-                </li>
+                    {#if !numbers.length}<p class="muted small vignette-empty">{t("vig.dropHint")}</p>{/if}
+                  {/if}
+                </div>
+              </li>
               {/if}
+              {:else if !closed.includes(entry.sectionK)}
+              {@const item = rendered[entry.k]}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <li class="exam-entry" class:landed={landedKey === entry.k} class:chosen={chosenKey === entry.k} data-key={entry.k}
+              <li class="exam-entry" class:in-section={entry.sectionK} class:in-vignette={entry.sceneK}
+                class:landed={landedKey === entry.k} class:chosen={chosenKey === entry.k} data-key={entry.k}
                 onclick={(e) => clickEntry(e, entry.k)} oncontextmenu={(e) => openRowMenu(e, entry.pool, entry.id, i)}>
                 <div class="entry-bar">
                   <button class="drag-handle" title={t("exams.dragHandle")} aria-label={t("exams.dragHandle")}
@@ -1384,7 +1623,7 @@
     </div>
     {#if drag}
       <div class="drag-ghost" class:nowhere={drag.target == null} style:left="{drag.x + 14}px" style:top="{drag.y - 16}px">
-        <span class="type-icon"><Icon name={TYPE_ICONS[drag.type] ?? "questions"} /></span>
+        <span class="type-icon"><Icon name={drag.vignette ? "vignette" : TYPE_ICONS[drag.type] ?? "questions"} /></span>
         <span class="qid">{drag.id}</span>
         <span class="compact-stem">{drag.stem}</span>
       </div>

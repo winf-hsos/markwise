@@ -110,7 +110,8 @@ markwise question list <pool> --vignette <vignette> --json
 
 Eine Vignette hat keine eigene Freigabe; eine Änderung erreicht auch freigegebene Fragen. In der Klausur stehen
 ihre Fragen als Block, die Lesezeit zählt einmal. Eine Vignette, auf die Fragen verweisen, lässt sich nicht löschen;
-`question set <pool> <kennung> vignette ""` löst die Zuordnung.
+`question set <pool> <kennung> vignette ""` löst die Zuordnung. In `exam.toml` ist eine Vignette ein eigenes Element (`[[vignettes]]`),
+das Markwise beim Hinzufügen einer ihrer Fragen selbst anlegt; `exam show --json` nennt sie unter `vignettes`.
 
 ### Bilder
 

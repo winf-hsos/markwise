@@ -73,6 +73,21 @@ class ExamSection:
 
 
 @dataclass
+class ExamVignette:
+    """A vignette in the exam: its questions follow it as one block. It starts before a question like a section;
+    `after` says how many sections starting at the same place come before it, so that an empty vignette at the end of
+    one section does not slip into the next."""
+    pool: str  # the pool as the module refers to it
+    id: str
+    before: int = 0
+    after: int = 0
+
+    @property
+    def key(self) -> str:
+        return f"{self.pool}|{self.id}"
+
+
+@dataclass
 class BlueprintRow:
     """So many questions of a concept, optionally of one level, optionally with fixed points each."""
     pool: str  # the pool as the module refers to it
@@ -110,6 +125,7 @@ class Exam:
     examiners: list[str] = field(default_factory=list)
     questions: list[ExamQuestion] = field(default_factory=list)
     sections: list[ExamSection] = field(default_factory=list)
+    vignettes: list[ExamVignette] = field(default_factory=list)
     created_by: str = ""
     created_at: str = ""
     duration: int = 0  # minutes; 0 when not set
@@ -153,6 +169,8 @@ class Exam:
             sections=[ExamSection(str(s.get("id") or f"s{i + 1}"), str(s.get("title", "")), str(s.get("note", "")),
                                   int(s.get("before", 0)), str(s.get("pool", "")), str(s.get("concept", "")))
                       for i, s in enumerate(raw.get("sections", []))],
+            vignettes=[ExamVignette(str(v["pool"]), str(v["id"]), int(v.get("before", 0)), int(v.get("after", 0)))
+                       for v in raw.get("vignettes", []) if v.get("pool") and v.get("id")],
             created_by=str(raw.get("created_by", "")),
             created_at=str(raw.get("created_at", "")),
             duration=int(raw.get("duration", 0)),
@@ -232,6 +250,8 @@ class Exam:
             "sections": [{k: v for k, v in (("id", s.id), ("title", s.title), ("note", s.note), ("before", s.before),
                                             ("pool", s.pool if s.concept else ""), ("concept", s.concept)) if v != ""}
                          for s in self.sections],
+            "vignettes": [{k: v for k, v in (("pool", g.pool), ("id", g.id), ("before", g.before), ("after", g.after))
+                           if v != 0 or k == "before"} for g in self.vignettes],
         }
         if self.frozen:
             data["frozen"] = {"at": self.frozen.at, "by": self.frozen.by, "folder": self.frozen.folder,
@@ -256,29 +276,42 @@ class Exam:
 
     # --- sections ------------------------------------------------------------------------
 
-    def flat(self) -> list[ExamQuestion | ExamSection]:
-        """Questions and sections in one list, each section right before its first question."""
-        out: list[ExamQuestion | ExamSection] = []
-        starts = sorted(self.sections, key=lambda s: s.before)  # stable: sections at the same place keep their order
-        k = 0
-        for i, question in enumerate(self.questions):
-            while k < len(starts) and starts[k].before <= i:
-                out.append(starts[k])
-                k += 1
-            out.append(question)
-        out.extend(starts[k:])
+    def flat(self) -> list[ExamQuestion | ExamSection | ExamVignette]:
+        """Questions, sections and vignettes in one list, each section and vignette right before its first question."""
+        n = len(self.questions)
+        sections: dict[int, list[ExamSection]] = {}
+        for section in sorted(self.sections, key=lambda s: s.before):  # stable: the same place keeps the order
+            sections.setdefault(min(section.before, n), []).append(section)
+        vignettes: dict[int, list[ExamVignette]] = {}
+        for vignette in sorted(self.vignettes, key=lambda v: (v.before, v.after)):
+            vignettes.setdefault(min(vignette.before, n), []).append(vignette)
+        out: list[ExamQuestion | ExamSection | ExamVignette] = []
+        for i in range(n + 1):
+            here = sections.get(i, [])
+            for k in range(len(here) + 1):
+                out.extend(v for v in vignettes.get(i, []) if min(v.after, len(here)) == k)
+                if k < len(here):
+                    out.append(here[k])
+            if i < n:
+                out.append(self.questions[i])
         return out
 
-    def set_flat(self, items: list[ExamQuestion | ExamSection]) -> None:
-        """Take questions and sections from one list, as `flat` gives it."""
+    def set_flat(self, items: list[ExamQuestion | ExamSection | ExamVignette]) -> None:
+        """Take questions, sections and vignettes from one list, as `flat` gives it."""
         self.ensure_open()
-        self.questions, self.sections = [], []
+        self.questions, self.sections, self.vignettes = [], [], []
+        sections_here = 0  # sections since the last question
         for item in items:
             if isinstance(item, ExamSection):
                 item.before = len(self.questions)
                 self.sections.append(item)
+                sections_here += 1
+            elif isinstance(item, ExamVignette):
+                item.before, item.after = len(self.questions), sections_here
+                self.vignettes.append(item)
             else:
                 self.questions.append(item)
+                sections_here = 0
 
     def vignettes_of(self, module: Module) -> list[str | None]:
         """For each question in its place: the vignette it refers to, as pool|vignette, or None."""
@@ -296,19 +329,70 @@ class Exam:
         return out
 
     def keep_vignettes_together(self, module: Module) -> None:
-        """The questions of a vignette stand together, as a block where the first of them stands: a later one moves
-        up behind the others, in the order it had (and so into the section of the first)."""
+        """The questions of a vignette follow it as one block, in the order they had. A vignette whose questions are
+        in the exam without it comes in before the first of them; one named twice stays once. A vignette may stand
+        without questions while the exam is put together."""
+        self.set_flat(self.flat_together(module))
+
+    def flat_together(self, module: Module) -> list[ExamQuestion | ExamSection | ExamVignette]:
+        """`flat`, with the vignettes where `keep_vignettes_together` puts them; for exams saved before vignettes
+        were elements of their own, and for frozen ones, which cannot change."""
         keys = dict(zip([id(q) for q in self.questions], self.vignettes_of(module)))
-        out: list[ExamQuestion | ExamSection] = []
-        for item in self.flat():
-            key = keys.get(id(item)) if isinstance(item, ExamQuestion) else None
-            last = max((i for i, o in enumerate(out) if isinstance(o, ExamQuestion) and keys.get(id(o)) == key),
-                       default=None) if key else None
-            if last is None:
-                out.append(item)
+        items = self.flat()
+        members: dict[str, list[ExamQuestion]] = {}
+        for item in items:
+            if isinstance(item, ExamQuestion) and keys.get(id(item)):
+                members.setdefault(keys[id(item)], []).append(item)
+        named = {item.key for item in items if isinstance(item, ExamVignette)}
+        placed: set[str] = set()
+        out: list[ExamQuestion | ExamSection | ExamVignette] = []
+        for item in items:
+            if isinstance(item, ExamVignette):
+                if item.key not in placed:
+                    placed.add(item.key)
+                    out.append(item)
+                    out.extend(members.get(item.key, []))
+            elif isinstance(item, ExamQuestion) and keys.get(id(item)):
+                key = keys[id(item)]
+                if key in placed or key in named:
+                    continue  # it stands behind its vignette
+                pool, vid = key.split("|", 1)
+                placed.add(key)
+                out.append(ExamVignette(pool, vid))
+                out.extend(members[key])
             else:
-                out.insert(last + 1, item)
-        self.set_flat(out)
+                out.append(item)
+        return out
+
+    def place_in_vignette(self, module: Module, pool_ref: str, qid: str, vignette: str) -> None:
+        """Put a question at the end of the block of `vignette` (which it refers to now), or, with "", right behind
+        the block it left."""
+        items = self.flat_together(module)
+        index = next(i for i, x in enumerate(items) if isinstance(x, ExamQuestion) and (x.pool, x.id) == (pool_ref, qid))
+        question = items.pop(index)
+        if vignette:
+            key = f"{pool_ref}|{vignette}"
+            start = next((i for i, x in enumerate(items) if isinstance(x, ExamVignette) and x.key == key), None)
+            if start is None:
+                items.insert(index, ExamVignette(pool_ref, vignette))
+                start = index
+            keys = dict(zip([id(q) for q in self.questions], self.vignettes_of(module)))
+            end = start + 1
+            while end < len(items) and isinstance(items[end], ExamQuestion) and keys.get(id(items[end])) == key:
+                end += 1
+            items.insert(end, question)
+        else:
+            block = index - 1
+            while block >= 0 and not isinstance(items[block], (ExamVignette, ExamSection)):
+                block -= 1
+            end = index
+            if block >= 0 and isinstance(items[block], ExamVignette):
+                keys = dict(zip([id(q) for q in self.questions], self.vignettes_of(module)))
+                while end < len(items) and isinstance(items[end], ExamQuestion) and keys.get(id(items[end])) == items[block].key:
+                    end += 1
+            items.insert(end, question)
+        self.set_flat(items)
+        self.keep_vignettes_together(module)
 
     def new_section_id(self) -> str:
         taken = {s.id for s in self.sections}
@@ -432,6 +516,15 @@ class Exam:
                     f"its vignette", id=entry.id, vignette=vid)
             blocks.append(key)
             kinds.append((entry.pool, question.concept, question.level))
+        for vignette in self.vignettes:
+            if vignette.pool not in pools:
+                root = self.pool_root(module, vignette.pool)
+                pools[vignette.pool] = Pool.open(root) if (root / "pool.toml").exists() else None
+            if pools[vignette.pool] is None or not pools[vignette.pool].has_vignette(vignette.id):
+                add(ERROR, None, "exam_vignette_missing", f"the vignette {vignette.id} is not in its pool", vignette=vignette.id)
+            elif vignette.key not in blocks:
+                add(WARNING, None, "exam_vignette_empty", f"no question of the exam refers to the vignette {vignette.id}; "
+                    "it is not printed", vignette=vignette.id)
         if self.duration and seconds > self.duration * 60:
             add(WARNING, None, "exam_too_long", f"the questions take {math.ceil(seconds / 60)} minutes, the exam lasts "
                 f"{self.duration}", minutes=math.ceil(seconds / 60), duration=self.duration)

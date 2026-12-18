@@ -527,6 +527,7 @@ def _exam_report(exam) -> dict:
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in exam.questions],
             "sections": [{"id": s.id, "title": s.title, "note": s.note, "before": s.before, "pool": s.pool,
                           "concept": s.concept, "points": exam.section_points(s)} for s in exam.sections],
+            "vignettes": [{"pool": v.pool, "id": v.id, "before": v.before} for v in exam.vignettes],
             "findings": [f.to_dict() for f in exam.check(module)]}
 
 
@@ -549,10 +550,15 @@ def cmd_exam_show(args) -> int:
         starts = {}
         for s in report["sections"]:
             starts.setdefault(s["before"], []).append(s)
+        scenes = {}
+        for v in report["vignettes"]:
+            scenes.setdefault(v["before"], []).append(v)
         for i, q in enumerate(report["questions"]):
             for s in starts.pop(i, []):
                 about = f", concept {s['concept']}" if s["concept"] else ""
                 print(f"  {s['title'] or '(no title)'}  [{s['id']}{about}, {s['points']:g} points]")
+            for v in scenes.pop(i, []):
+                print(f"      vignette {v['id']}")
             print(f"  {i + 1:>2}. {q['id']:<12} {q['points']:>5g} points  ({q['pool']})")
         for rest in starts.values():
             for s in rest:
@@ -698,9 +704,11 @@ def cmd_exam_redraw(args) -> int:
     index = next((n for n, q in enumerate(exam.questions) if q.id == args.id), None)
     if index is None:
         raise KeyError(f"{args.id} is not in the exam")
-    new = redraw(exam, Module.around(exam.root), index)
+    module = Module.around(exam.root)
+    new = redraw(exam, module, index)
     if new is None:
         raise ValueError(f"the pool has no other question for the place of {args.id}")
+    exam.keep_vignettes_together(module)
     exam.save()
     print(json.dumps({"old": args.id, "new": new.id}) if args.json else f"{args.id} replaced by {new.id}")
     return 0

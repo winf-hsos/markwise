@@ -1234,7 +1234,21 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .vignette-box-head .muted { margin-left: auto; }
 .vignette-box-text { line-height: 1.5; }
 .exam-vignette { list-style: none; }
-.exam-vignette .vignette-box { margin: 6px 0 2px; }
+.exam-vignette .vignette-box { margin: 6px 0 2px; border-left: 3px solid var(--ink-faint, #9aa3ad); }
+.exam-vignette.landed .vignette-box { box-shadow: 0 0 0 3px var(--accent-soft); }
+.exam-vignette .vignette-box-head .muted { margin-left: 0; }
+.exam-vignette .vignette-box-head .entry-tools { margin-left: auto; display: inline-flex; gap: 2px; }
+.exam-vignette .vignette-box-head .drag-handle svg, .exam-vignette .vignette-box-head .entry-tools svg { width: 16px; height: 16px; opacity: 1; }
+.exam-vignette .entry-finding { display: block; margin: 2px 0 6px; }
+.vignette-empty { margin: 6px 0 0; }
+.vignette-icon { display: inline-flex; }
+.vignette-icon svg { width: 16px; height: 16px; stroke: currentColor; fill: none; opacity: 0.7; }
+/* questions under a section or a vignette stand slightly in */
+.exam-entries > li.in-section { margin-left: 16px; }
+.exam-entries > li.in-vignette { margin-left: 16px; }
+.exam-entries > li.in-section.in-vignette { margin-left: 32px; }
+.vignette-compact { border-left: 3px solid var(--ink-faint, #9aa3ad); }
+.entry-compact.onto { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--accent-soft); }
 .vignette-mark { display: inline-flex; opacity: 0.6; }
 .vignette-mark svg { width: 15px; height: 15px; stroke: currentColor; }
 .vignette-sheet .vignette-title { font-weight: 600; font-size: 1.1em; margin-bottom: 6px; }
