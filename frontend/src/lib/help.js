@@ -301,7 +301,7 @@ export const HELP = {
         "Die Sprache der Oberfläche ist unabhängig von der Sprache einer Klausur; die Hefte stehen immer in der Sprache der Klausur.",
         "Dein Name steht an jeder Freigabe und an den Fragen, die du anlegst oder änderst. Ohne Namen nimmt Markwise deinen Windows-Benutzernamen.",
         "Das Sprachmodell ist standardmäßig aus. Eingeschaltet prüft es Fragen und schlägt Übersetzungen, Begründungen und falsche Antworten vor; es sieht nur die Frage selbst mit ihren Abbildungen, nie Scans, Namen oder Noten. Der Schlüssel liegt in der Windows-Anmeldeinformationsverwaltung.",
-        "Gibt es eine neuere Fassung, steht links unten „Version … verfügbar“. Der Dialog zeigt, was neu ist, und lädt die ZIP mit einer Anleitung in den Download-Ordner; Markwise ersetzt sich nicht selbst, du tauschst den Programmordner in fünf Schritten aus. Einstellungen, Pools, Module und Klausuren bleiben dabei unberührt. Beim Start fragt Markwise bei GitHub nach und sendet nichts über dich oder deine Klausuren; abschalten lässt sich das hier.",
+        "Gibt es eine neuere Fassung, steht im Seitenmenü über den Einstellungen „Version … verfügbar“. Der Dialog zeigt, was neu ist, und „Jetzt aktualisieren“ lädt die neue Fassung herunter, prüft sie und startet Markwise darin neu, was etwa eine Minute dauert. Geht dabei etwas schief, läuft die bisherige Fassung weiter; von Hand aktualisieren geht im selben Dialog. Einstellungen, Pools, Module und Klausuren bleiben dabei unberührt. Beim Start fragt Markwise bei GitHub nach und sendet nichts über dich oder deine Klausuren; abschalten lässt sich das hier.",
       ],
       tour: [
         { target: "settings-language", title: "Sprache", text: "Deutsch oder Englisch für die Oberfläche." },
@@ -317,7 +317,7 @@ export const HELP = {
         "The interface language is independent of an exam's language; booklets are always in the exam's language.",
         "Your name stands at every release and at the questions you create or change. Without a name, Markwise uses your Windows user name.",
         "The language model is off by default. Switched on, it checks questions and proposes translations, rationales and wrong answers; it sees only the question itself with its figures, never scans, names or marks. The key is kept in the Windows Credential Manager.",
-        "When there is a newer version, “Version … available” appears at the bottom left. The dialog shows what is new and downloads the ZIP with the steps into the Downloads folder; Markwise does not replace itself, you swap the program folder in five steps. Settings, pools, modules and exams are not touched. At start, Markwise asks GitHub and sends nothing about you or your exams; you can switch that off here.",
+        "When there is a newer version, “Version … available” appears in the side menu above Settings. The dialog shows what is new, and “Update now” downloads the new version, tests it and restarts Markwise in it, which takes about a minute. If anything fails, the current version keeps running; updating by hand is offered in the same dialog. Settings, pools, modules and exams are not touched. At start, Markwise asks GitHub and sends nothing about you or your exams; you can switch that off here.",
       ],
       tour: [
         { target: "settings-language", title: "Language", text: "German or English for the interface." },
