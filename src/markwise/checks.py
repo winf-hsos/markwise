@@ -270,6 +270,15 @@ def check_pool(pool: Pool, loaded: tuple | None = None) -> list[Finding]:
     return findings
 
 
+def check_vignettes(pool: Pool) -> list[Finding]:
+    """Check every vignette of the pool; a file that cannot be read is an error of its own."""
+    found, errors = pool.load_vignettes()
+    findings = [Finding(ERROR, None, e.message, str(e.path), "unreadable", {"vignette": e.path.stem}) for e in errors]
+    for v in found.values():
+        findings.extend(check_vignette(v, pool))
+    return findings
+
+
 def summarize(findings: list[Finding]) -> dict[str, int]:
     counts = {ERROR: 0, WARNING: 0, NOTE: 0}
     for f in findings:

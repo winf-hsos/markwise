@@ -161,3 +161,49 @@ def test_the_window_creates_saves_and_lists_vignettes(setup):
     # the exam page reads the vignette with the question, in the exam's language
     items = api.exam_items("en", [{"pool": str(pool.root), "id": question["id"]}])["data"]
     assert items["items"][0]["vignette"]["text"] == "A workshop." and "vignette_many" in items["words"]
+
+
+def test_the_command_line_looks_after_vignettes(setup, tmp_path, capsys):
+    import json
+
+    from markwise.cli import main
+
+    module, pool, vid = setup
+
+    def run(*argv):
+        capsys.readouterr()
+        code = main([*argv, "--json"])
+        out = capsys.readouterr().out
+        return code, json.loads(out) if out.strip().startswith(("{", "[")) else out
+
+    code, made = run("vignette", "new", str(pool.root), "--title", "Werkstatt", "--text", "Eine Werkstatt.", "--time", "60")
+    new = made["id"]
+    assert code == 1 and made["questions"] == []  # the English text is still missing, an error
+    assert {f["code"] for f in made["findings"]} == {"vignette_text_missing", "vignette_title_missing"}
+    text = tmp_path / "text.txt"
+    text.write_text("A workshop.\n\nIt has **two** rooms.\n", encoding="utf-8")
+    code, changed = run("vignette", "set", str(pool.root), new, "text.en", str(text), "--from-file")
+    assert code == 0 and changed["changed"]
+    assert pool.find_vignette(new).get("text")["en"] == "A workshop.\n\nIt has **two** rooms."
+    code, _ = run("vignette", "set", str(pool.root), new, "title.en", "Workshop")
+    code, _ = run("vignette", "set", str(pool.root), new, "time_seconds", "90")
+    assert pool.find_vignette(new).get("time_seconds") == 90
+    assert run("vignette", "set", str(pool.root), new, "status", "released")[0] == 2
+
+    code, question = run("question", "new", str(pool.root), "--concept", "colours", "--vignette", new)
+    assert code == 0 and question["vignette"] == new
+    assert run("question", "new", str(pool.root), "--concept", "colours", "--vignette", "nope")[0] == 2
+    code, listed = run("question", "list", str(module.root), "--vignette", new)
+    assert [q["id"] for q in listed] == [question["id"]]
+    code, rows = run("vignette", "list", str(module.root), "--search", "workshop", "--lang", "en")
+    assert [r["id"] for r in rows] == [new] and rows[0]["questions"] == [question["id"]]
+
+    code, answer = run("vignette", "delete", str(pool.root), new)
+    assert code == 2 and "error" in answer  # a question refers to it
+    run("question", "set", str(pool.root), question["id"], "vignette", "")
+    assert run("vignette", "delete", str(pool.root), new)[1] == {"deleted": new}
+
+    # check reports a broken vignette with the others
+    pool.vignette_path("im-vig-404").write_text("id: im-vig-404\ntext: {de: Nur deutsch}\n", encoding="utf-8")
+    code, report = run("check", str(pool.root))
+    assert code == 1 and any(f["params"].get("vignette") == "im-vig-404" for f in report["findings"])

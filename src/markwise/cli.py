@@ -8,11 +8,12 @@ import sys
 from pathlib import Path
 
 from . import __version__, assist, catalog, editing, lifecycle
-from .checks import ERROR, check_pool, summarize
+from .checks import ERROR, check_pool, check_vignettes, summarize
 from .importer import import_pool
 from .exam import ExamFrozen
 from .module import Module
 from .pool import Pool, PoolSettings
+from .catalog import plain
 from .question import TYPES, ConflictError
 
 
@@ -26,14 +27,14 @@ def _count(n: int, word: str) -> str:
 
 def cmd_check(args) -> int:
     pool = Pool.open(args.pool)
-    findings = check_pool(pool)
+    findings = check_pool(pool) + check_vignettes(pool)
     counts = summarize(findings)
     if args.json:
         _print_json({"pool": str(pool.root), "counts": counts, "findings": [f.to_dict() for f in findings]})
     else:
         shown = [f for f in findings if args.notes or f.severity != "note"]
         for f in shown:
-            print(f"{f.severity:<8} {f.question or '-':<10} {f.message}")
+            print(f"{f.severity:<8} {f.question or f.params.get('vignette') or '-':<10} {f.message}")
         totals = ", ".join(_count(counts[k], k) for k in ("error", "warning", "note"))
         print(f"{pool.settings.name}: {totals}" + ("" if args.notes or not counts["note"] else " (show notes with --notes)"))
     return 1 if counts[ERROR] else 0
@@ -113,7 +114,7 @@ def _rows_for(path: str, lang: str) -> list[dict]:
 
 
 def _keep(row: dict, args) -> bool:
-    for key in ("concept", "status", "type", "level"):
+    for key in ("concept", "status", "type", "level", "vignette"):
         value = getattr(args, key, None)
         if value and row[key] != value:
             return False
@@ -156,7 +157,12 @@ def cmd_question_show(args) -> int:
 
 
 def cmd_question_new(args) -> int:
-    question = Pool.open(args.pool).new_question(args.concept, args.type)
+    pool = Pool.open(args.pool)
+    if args.vignette and not pool.has_vignette(args.vignette):
+        raise KeyError(f"no vignette {args.vignette} in {pool.root}")
+    question = pool.new_question(args.concept, args.type)
+    if args.vignette:
+        question, _ = editing.save(pool, question.id, {"vignette": args.vignette})
     if args.json:
         _print_json(question.summary())
     else:
@@ -164,9 +170,16 @@ def cmd_question_new(args) -> int:
     return 0
 
 
+def _value_of(args) -> str:
+    """The value as typed, or, with --from-file, the text of that file as a string (never read as a number)."""
+    if getattr(args, "from_file", False):
+        return json.dumps(Path(args.value).read_text(encoding="utf-8").rstrip("\n"), ensure_ascii=False)
+    return args.value
+
+
 def cmd_question_set(args) -> int:
     pool = Pool.open(args.pool)
-    question, changed = editing.set_field(pool, args.id, args.field, args.value)
+    question, changed = editing.set_field(pool, args.id, args.field, _value_of(args))
     findings = [f for f in editing.check_fields(pool, args.id, {}) if f["severity"] != "note"]
     if args.json:
         _print_json({"id": question.id, "changed": changed, "status": question.status, "findings": findings})
@@ -267,6 +280,96 @@ def cmd_concept_edit(args) -> int:
 def cmd_concept_delete(args) -> int:
     Pool.open(args.pool).delete_concept(args.id)
     print(json.dumps({"deleted": args.id}) if args.json else f"Concept {args.id} deleted")
+    return 0
+
+
+def _vignette_rows(path: str, lang: str) -> list[dict]:
+    folder = Path(path)
+    if (folder / "module.toml").exists() or folder.name == "module.toml":
+        return [row for pool in Module.open(folder).open_pools() for row in catalog.vignette_rows(pool, lang)]
+    return catalog.vignette_rows(Pool.open(folder), lang)
+
+
+def cmd_vignette_list(args) -> int:
+    rows = [r for r in _vignette_rows(args.pool, args.lang) if not args.search or args.search.lower() in r["search"]]
+    if args.json:
+        _print_json([{k: v for k, v in r.items() if k not in ("search", "modified")} for r in rows])
+    else:
+        for r in rows:
+            marks = "E" if r["errors"] else "W" if r["warnings"] else " "
+            print(f"{marks} {r['id']:<14} {_count(len(r['questions']), 'question'):>13}  {r['title']}")
+        print(_count(len(rows), "vignette"))
+    return 0
+
+
+def cmd_vignette_show(args) -> int:
+    vignette = Pool.open(args.pool).find_vignette(args.id)
+    print(vignette.path.read_text(encoding="utf-8"), end="")
+    return 0
+
+
+def _vignette_answer(pool: Pool, vid: str, changed: bool | None = None) -> dict:
+    detail = catalog.vignette_detail(pool, vid)
+    answer = {"id": vid, "path": str(pool.vignette_path(vid)), "questions": [q["id"] for q in detail["questions"]],
+              "findings": [f for f in detail["findings"] if f["severity"] != "note"]}
+    return answer if changed is None else {"changed": changed, **answer}
+
+
+def _print_vignette(answer: dict, verb: str) -> int:
+    if not verb:
+        _print_json(answer)
+    else:
+        print(f"{answer['id']} {verb}: {answer['path']}")
+        for f in answer["findings"]:
+            print(f"  {f['severity']:<8} {f['message']}")
+    return 1 if any(f["severity"] == "error" for f in answer["findings"]) else 0
+
+
+def cmd_vignette_new(args) -> int:
+    pool = Pool.open(args.pool)
+    lang = args.lang or pool.settings.languages[0]
+    vignette = pool.new_vignette(args.title or "", lang=lang)
+    fields = {}
+    if args.text:
+        fields["text"] = {**plain(vignette.data.get("text") or {}), lang: args.text}
+    if args.time is not None:
+        fields["time_seconds"] = args.time
+    if fields:
+        editing.save_vignette(pool, vignette.id, fields)
+    return _print_vignette(_vignette_answer(pool, vignette.id), "" if args.json else "created")
+
+
+def cmd_vignette_set(args) -> int:
+    from . import vignette as vignettes
+
+    pool = Pool.open(args.pool)
+    vignette = pool.find_vignette(args.id)
+    raw = _value_of(args)
+    try:
+        value = json.loads(raw)  # true, false, numbers, lists
+    except json.JSONDecodeError:
+        value = raw
+    parts = args.field.split(".")
+    if parts[0] not in vignettes.EDITABLE:
+        raise ValueError(f"'{parts[0]}' cannot be changed here (editable: {', '.join(vignettes.EDITABLE)})")
+    fields = {k: plain(vignette.data[k]) for k in vignettes.EDITABLE if k in vignette.data}
+    if len(parts) == 1:
+        fields[parts[0]] = value
+    else:
+        if not isinstance(fields.get(parts[0]), dict):
+            fields[parts[0]] = {}  # a code given as one text becomes one per language
+        target = fields[parts[0]]
+        for part in parts[1:-1]:
+            target = target.setdefault(part, {})
+        target[parts[-1]] = value
+    _, changed = editing.save_vignette(pool, args.id, fields)
+    answer = _vignette_answer(pool, args.id, changed)
+    return _print_vignette(answer, "" if args.json else ("changed" if changed else "unchanged"))
+
+
+def cmd_vignette_delete(args) -> int:
+    Pool.open(args.pool).delete_vignette(args.id)
+    print(json.dumps({"deleted": args.id}) if args.json else f"Vignette {args.id} deleted")
     return 0
 
 
@@ -840,6 +943,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--status")
     p.add_argument("--type", choices=TYPES)
     p.add_argument("--level")
+    p.add_argument("--vignette", help="only the questions that refer to this vignette")
     p.add_argument("--use", choices=("exam", "quiz"), help="questions meant for exams, or for quizzes (both count for each)")
     p.set_defaults(func=cmd_question_list)
     p = question.add_parser("show", parents=[common])
@@ -850,12 +954,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("pool")
     p.add_argument("--concept", required=True)
     p.add_argument("--type", choices=TYPES, default="single")
+    p.add_argument("--vignette", help="the vignette the question refers to")
     p.set_defaults(func=cmd_question_new)
     p = question.add_parser("set", parents=[common], help="change one field, for example level, stem.de or options.b.correct")
     p.add_argument("pool")
     p.add_argument("id")
     p.add_argument("field", help="dotted path: level, exam, quiz, variant_of, stem.de, code_language, options.b.text.en, options.b.correct …")
     p.add_argument("value", help="the new value; true, false and numbers are understood, everything else is text")
+    p.add_argument("--from-file", action="store_true", help="the value is the path of a UTF-8 file whose text is set")
     p.set_defaults(func=cmd_question_set)
     for name, func, text, by in (
         ("release", cmd_question_release, "release a question as examiner (adds you to released_by)", True),
@@ -904,6 +1010,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("pool")
     p.add_argument("id")
     p.set_defaults(func=cmd_concept_delete)
+
+    vignette = sub.add_parser("vignette", help="list, create, change and delete the vignettes of a pool"
+                              ).add_subparsers(dest="action", required=True)
+    p = vignette.add_parser("list", parents=[common], help="list vignettes of a pool, or of all pools of a module")
+    p.add_argument("pool", help="a pool folder, or a module folder for all its pools")
+    p.add_argument("--search", help="words in identifier, title or text")
+    p.add_argument("--lang", default="de", help="language of the titles shown")
+    p.set_defaults(func=cmd_vignette_list)
+    p = vignette.add_parser("show", parents=[common], help="print a vignette file")
+    p.add_argument("pool")
+    p.add_argument("id")
+    p.set_defaults(func=cmd_vignette_show)
+    p = vignette.add_parser("new", parents=[common], help="create a vignette (<prefix>-vig-001, …)")
+    p.add_argument("pool")
+    p.add_argument("--title", help="the title in the language of --lang")
+    p.add_argument("--text", help="the text in the language of --lang")
+    p.add_argument("--lang", help="language of title and text (default: the pool's first language)")
+    p.add_argument("--time", type=int, help="reading time in seconds (default 120)")
+    p.set_defaults(func=cmd_vignette_new)
+    p = vignette.add_parser("set", parents=[common], help="change one field, for example title.en, text.de or time_seconds")
+    p.add_argument("pool")
+    p.add_argument("id")
+    p.add_argument("field", help="dotted path: title.de, text.en, time_seconds, image, images, image_columns, code.de, code_language")
+    p.add_argument("value", help="the new value; numbers and lists are understood, everything else is text")
+    p.add_argument("--from-file", action="store_true", help="the value is the path of a UTF-8 file whose text is set")
+    p.set_defaults(func=cmd_vignette_set)
+    p = vignette.add_parser("delete", parents=[common], help="delete a vignette that no question refers to")
+    p.add_argument("pool")
+    p.add_argument("id")
+    p.set_defaults(func=cmd_vignette_delete)
 
     llm = sub.add_parser("llm", help="set up help from a language model (OpenAI)").add_subparsers(dest="action", required=True)
     p = llm.add_parser("key", parents=[common], help="check and store the API key in the Windows credential store")

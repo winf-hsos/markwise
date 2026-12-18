@@ -594,7 +594,7 @@ markwise module show <module folder>
 
 ## Command reference
 
-Every command accepts `--json` and then answers in JSON instead of text, for scripts and agents. `markwise <command> --help` shows the options of a command.
+Every command accepts `--json` and then answers in JSON instead of text, for scripts and agents. `markwise <command> --help` shows the options of a command. Agents find how to use it, with the rules they have to keep, in the skill [skills/markwise/SKILL.md](skills/markwise/SKILL.md) (in German); a test makes sure it names every command.
 
 | Command | What it does |
 |---|---|
@@ -602,23 +602,28 @@ Every command accepts `--json` and then answers in JSON instead of text, for scr
 | `markwise pool languages <pool> [de,en]` | show the languages of a pool, or change them |
 | `markwise pool init <folder> --name <name> [--languages de,en] [--prefix <prefix>]` | create an empty pool; `--prefix` fixes the prefix of new identifiers |
 | `markwise pool unwrap <pool> [--yes]` | count, and with `--yes` join, text lines that were wrapped by hand into paragraphs |
-| `markwise question new <pool> --concept <concept> [--type single\|multiple\|free_text\|labels]` | create a question from the template of its type |
-| `markwise question list <pool or module> [--search] [--concept] [--status] [--type] [--level] [--use exam\|quiz] [--findings errors\|warnings\|none]` | list questions, searched and filtered; a module folder lists all its pools |
+| `markwise question new <pool> --concept <concept> [--type single\|multiple\|free_text\|labels] [--vignette <id>]` | create a question from the template of its type, referring to a vignette if given |
+| `markwise question list <pool or module> [--search] [--concept] [--status] [--type] [--level] [--use exam\|quiz] [--vignette <id>] [--findings errors\|warnings\|none]` | list questions, searched and filtered; a module folder lists all its pools |
 | `markwise question show <pool> <id>` | print a question file |
 | `markwise question release <pool> <id> [--by <name>]` | release a question as examiner; a second examiner adds their name |
 | `markwise question withdraw <pool> <id> [--by <name>]` | take back your release |
 | `markwise question variant <pool> <id> [--by <name>]` | create an exam variant of a quiz question (`<id>-v1`, …): its texts as a copy to vary, its settings inherited |
 | `markwise question retire <pool> <id>` / `restore` | take a question out of new exams / back in, as a draft |
 | `markwise question move <pool> <id> <concept>` | put a question, with its exam variants, under another concept; the identifiers stay |
-| `markwise question set <pool> <id> <field> <value>` | change one field by a dotted path (`level`, `exam`, `quiz`, `stem.de`, `options.b.correct`); `true`, `false` and numbers are understood |
+| `markwise question set <pool> <id> <field> <value> [--from-file]` | change one field by a dotted path (`level`, `exam`, `quiz`, `vignette`, `stem.de`, `options.b.correct`); `true`, `false` and numbers are understood; with `--from-file` the value is a UTF-8 file whose text is set |
 | `markwise question delete <pool> <id> --yes [--used-in-exam] [--variants delete\|detach]` | delete a draft, retire anything else; for a question with variants, delete them too or detach them |
-| `markwise check <pool> [--notes]` | check every question of a pool |
+| `markwise check <pool> [--notes]` | check every question and vignette of a pool |
 | `markwise import <old pool.toml> <pool> [--update]` | import a question bank in the earlier format |
 | `markwise import-quiz <pool> <quiz folder>… [--concept] [--name] [--levels-from <folder>]` | import quizzes of the Hands-on Computer Science platform |
 | `markwise concept list <pool>` | list the concepts with name, description and number of questions |
 | `markwise concept add <pool> <name> [--description]` | add a concept; its identifier is made from the name |
 | `markwise concept edit <pool> <id> [--name] [--description]` | rename or describe a concept; identifier and folder stay |
 | `markwise concept delete <pool> <id>` | delete a concept that has no questions |
+| `markwise vignette list <pool or module> [--search] [--lang]` | list the vignettes with their questions; a module folder lists all its pools |
+| `markwise vignette show <pool> <id>` | print a vignette file |
+| `markwise vignette new <pool> [--title] [--text] [--lang] [--time]` | create a vignette (`<prefix>-vig-001`, …), with title and text in one language |
+| `markwise vignette set <pool> <id> <field> <value> [--from-file]` | change one field by a dotted path (`title.en`, `text.de`, `time_seconds`, `code.de`, `image`) |
+| `markwise vignette delete <pool> <id>` | delete a vignette that no question refers to |
 | `markwise module init <folder> --name <name> --short-name <short> --pool <pool>` | create a module |
 | `markwise module show <folder>` | show a module's pools and exams |
 | `markwise module add-pool <folder> <pool>` | let a module draw from another pool |
