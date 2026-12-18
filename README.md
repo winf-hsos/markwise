@@ -208,6 +208,15 @@ A question gets its vignette in its heading on the Questions page (**Vignette: �
 
 In an exam, the questions of a vignette always stand together, as a block where the first of them stands: adding another of its questions puts it behind the others, and the menu of such a question offers **Add all questions of this vignette**. The exam shows the vignette before the block with "Zu den Aufgaben 3–5", the booklet prints it once in a grey box right before its questions, and shuffling moves the block as one unit while keeping its order. Its reading time counts once towards the exam's time. The file format is in [docs/question-format.md](docs/question-format.md#vignettes).
 
+### Images
+
+The **Images** page in the side menu shows the figures of all pools of the current module in one place, as tiles with the number of questions and vignettes that show each of them. A search finds an image by its name or by the identifier of a question showing it; **Unused** shows only images nothing shows, and **Missing** names that questions use but no file has. Click an image to see it large, with its size in pixels, and the questions and vignettes showing it; a click on one of them opens it.
+
+- **Rename** changes the file name and every reference in the pool's questions and vignettes at the same time.
+- **Replace** puts another picture under the same name (in the app window). Released questions then show the new image without a new release, which the page says before; frozen exams keep their own copy.
+- **Delete** is offered only for an image nothing shows, so that no question loses its figure.
+- **Add image** copies a PNG, SVG or JPEG file into the pool's `images` folder.
+
 ### Figures, code and the check with AI
 
 These sit in the details below a question, on the Questions page and when a question is opened from an exam alike; there is one way of changing a question in Markwise.
@@ -624,6 +633,11 @@ Every command accepts `--json` and then answers in JSON instead of text, for scr
 | `markwise vignette new <pool> [--title] [--text] [--lang] [--time]` | create a vignette (`<prefix>-vig-001`, …), with title and text in one language |
 | `markwise vignette set <pool> <id> <field> <value> [--from-file]` | change one field by a dotted path (`title.en`, `text.de`, `time_seconds`, `code.de`, `image`) |
 | `markwise vignette delete <pool> <id>` | delete a vignette that no question refers to |
+| `markwise image list <pool or module> [--search] [--unused] [--missing]` | list the figures with the questions and vignettes showing them; exit code 1 if a name has no file |
+| `markwise image add <pool> <file> [--name]` | copy a PNG, SVG or JPEG file into the pool; the same picture is not copied twice |
+| `markwise image rename <pool> <name> <new>` | rename a figure; every question and vignette of the pool follows |
+| `markwise image replace <pool> <name> <file>` | put another picture behind a figure, keeping its name |
+| `markwise image delete <pool> <name>` | delete a figure that nothing shows |
 | `markwise module init <folder> --name <name> --short-name <short> --pool <pool>` | create a module |
 | `markwise module show <folder>` | show a module's pools and exams |
 | `markwise module add-pool <folder> <pool>` | let a module draw from another pool |

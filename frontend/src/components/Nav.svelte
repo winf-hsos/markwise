@@ -11,6 +11,7 @@
     ["/concepts", "nav.concepts", "concepts"],
     ["/questions", "nav.questions", "questions"],
     ["/vignettes", "nav.vignettes", "vignette"],
+    ["/images", "nav.images", "image"],
     ["/exams", "nav.exams", "exams"],
   ];
 </script>

@@ -11,7 +11,7 @@ import os
 import sys
 from pathlib import Path
 
-from .. import __version__, assist, booklet, catalog, editing, lifecycle, participants, scans, settings as user_settings
+from .. import __version__, assist, booklet, catalog, editing, images, lifecycle, participants, scans, settings as user_settings
 from ..draw import blueprint_counts, draw, redraw
 from ..exam import ANSWER_MODES, SCORING_MODES, SHUFFLE_MODES, BlueprintRow, Exam, ExamQuestion, ExamSection, exams_of
 from ..freeze import FreezeError, freeze, unfreeze
@@ -444,6 +444,47 @@ class Api:
         """The figures in the pool's images folder: name (as questions use it) and a preview."""
         pool = Pool.open(pool_path)
         return [{"name": name, "data": catalog.data_url(pool.image_file(name))} for name in pool.image_names()]
+
+    @_answer
+    def list_figures(self, module_path: str) -> dict:
+        """The figures of every pool of the module, with a preview and the questions and vignettes showing them."""
+        module = Module.open(module_path)
+        pools, figures = [], []
+        for ref in module.pools:
+            root = module.pool_root(ref)
+            if not (root / POOL_FILE).exists():
+                continue
+            pool = Pool.open(root)
+            pools.append({"path": str(root), "name": pool.settings.name})
+            for row in images.rows(pool):
+                found = pool.image_file(row["name"])
+                figures.append({**row, "data": catalog.data_url(found) if found else None})
+        return {"pools": pools, "figures": figures}
+
+    @staticmethod
+    def _figure_step(step, *args):
+        try:
+            return step(*args)
+        except images.ImageError as exc:
+            raise Refusal(exc.code, str(exc), **exc.params) from None
+
+    @_answer
+    def rename_image(self, pool_path: str, old: str, new: str) -> dict:
+        """Give a figure a new name; every question and vignette of the pool follows."""
+        name, changed = self._figure_step(images.rename, Pool.open(pool_path), old, new)
+        return {"name": name, "changed": changed}
+
+    @_answer
+    def replace_image(self, pool_path: str, name: str, source: str) -> dict:
+        """Put another picture behind a figure, keeping its name."""
+        pool = Pool.open(pool_path)
+        files = self._figure_step(images.replace, pool, name, (source or "").strip())
+        return {"name": name, "files": files, "data": catalog.data_url(pool.image_file(name))}
+
+    @_answer
+    def delete_image(self, pool_path: str, name: str) -> dict:
+        """Remove a figure that nothing shows."""
+        return {"deleted": self._figure_step(images.delete, Pool.open(pool_path), name)}
 
     @_answer
     def add_image(self, pool_path: str, source: str) -> dict:

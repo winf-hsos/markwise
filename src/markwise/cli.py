@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, assist, catalog, editing, lifecycle
+from . import __version__, assist, catalog, editing, images, lifecycle
 from .checks import ERROR, check_pool, check_vignettes, summarize
 from .importer import import_pool
 from .exam import ExamFrozen
@@ -370,6 +370,58 @@ def cmd_vignette_set(args) -> int:
 def cmd_vignette_delete(args) -> int:
     Pool.open(args.pool).delete_vignette(args.id)
     print(json.dumps({"deleted": args.id}) if args.json else f"Vignette {args.id} deleted")
+    return 0
+
+
+def _image_rows(path: str) -> list[dict]:
+    folder = Path(path)
+    if (folder / "module.toml").exists() or folder.name == "module.toml":
+        return [row for pool in Module.open(folder).open_pools() for row in images.rows(pool)]
+    return images.rows(Pool.open(folder))
+
+
+def cmd_image_list(args) -> int:
+    rows = [r for r in _image_rows(args.pool)
+            if (not args.search or args.search.lower() in r["name"])
+            and (args.unused is False or not r["used_by"]) and (args.missing is False or r["missing"])]
+    if args.json:
+        _print_json([{k: v for k, v in r.items() if k != "modified"} for r in rows])
+    else:
+        for r in rows:
+            used = ", ".join(u["id"] for u in r["used_by"]) or "unused"
+            print(f"{'!' if r['missing'] else ' '} {r['name']:<32} {'/'.join(r['files']) or 'missing':<14} {used}")
+        print(_count(len(rows), "image") + ("  (! = no file)" if any(r["missing"] for r in rows) else ""))
+    return 1 if any(r["missing"] for r in rows) else 0
+
+
+def cmd_image_add(args) -> int:
+    pool = Pool.open(args.pool)
+    known = set(pool.image_names())
+    name = pool.add_image(args.file)
+    existing = name in known  # the same picture was there already: it keeps its name
+    if args.name and not existing and args.name != name:
+        name, _ = images.rename(pool, name, args.name)
+    answer = {"name": name, "files": [p.name for p in images.files_of(pool, name)], "existing": existing}
+    print(json.dumps(answer) if args.json else f"{name} {'is there already' if existing else 'added'}")
+    return 0
+
+
+def cmd_image_rename(args) -> int:
+    name, changed = images.rename(Pool.open(args.pool), args.name, args.new)
+    print(json.dumps({"name": name, "changed": changed}) if args.json
+          else f"{args.name} is now {name}; {_count(len(changed), 'file')} changed")
+    return 0
+
+
+def cmd_image_replace(args) -> int:
+    files = images.replace(Pool.open(args.pool), args.name, args.file)
+    print(json.dumps({"name": args.name, "files": files}) if args.json else f"{args.name} replaced: {', '.join(files)}")
+    return 0
+
+
+def cmd_image_delete(args) -> int:
+    files = images.delete(Pool.open(args.pool), args.name)
+    print(json.dumps({"deleted": files}) if args.json else f"{args.name} deleted")
     return 0
 
 
@@ -1040,6 +1092,34 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("pool")
     p.add_argument("id")
     p.set_defaults(func=cmd_vignette_delete)
+
+    image = sub.add_parser("image", help="list, add, rename, replace and delete the figures of a pool"
+                           ).add_subparsers(dest="action", required=True)
+    p = image.add_parser("list", parents=[common], help="figures with the questions and vignettes showing them")
+    p.add_argument("pool", help="a pool folder, or a module folder for all its pools")
+    p.add_argument("--search", help="part of the name")
+    p.add_argument("--unused", action="store_true", help="only figures nothing shows")
+    p.add_argument("--missing", action="store_true", help="only names questions use but no file has")
+    p.set_defaults(func=cmd_image_list)
+    p = image.add_parser("add", parents=[common], help="copy a PNG, SVG or JPEG file into the pool")
+    p.add_argument("pool")
+    p.add_argument("file")
+    p.add_argument("--name", help="the name questions use (default: made from the file name)")
+    p.set_defaults(func=cmd_image_add)
+    p = image.add_parser("rename", parents=[common], help="rename a figure; questions and vignettes follow")
+    p.add_argument("pool")
+    p.add_argument("name")
+    p.add_argument("new")
+    p.set_defaults(func=cmd_image_rename)
+    p = image.add_parser("replace", parents=[common], help="put another picture behind a figure, keeping its name")
+    p.add_argument("pool")
+    p.add_argument("name")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_image_replace)
+    p = image.add_parser("delete", parents=[common], help="delete a figure that nothing shows")
+    p.add_argument("pool")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_image_delete)
 
     llm = sub.add_parser("llm", help="set up help from a language model (OpenAI)").add_subparsers(dest="action", required=True)
     p = llm.add_parser("key", parents=[common], help="check and store the API key in the Windows credential store")

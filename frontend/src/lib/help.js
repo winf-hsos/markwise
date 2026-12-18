@@ -116,6 +116,45 @@ export const HELP = {
     },
   },
 
+  "/images": {
+    de: {
+      title: "Bilder",
+      intro: "Hier verwaltest du die Abbildungen aller Pools des aktuellen Moduls an einer Stelle. Fragen und Vignetten verweisen auf ein Bild über seinen Namen; die Datei liegt im Ordner images des Pools.",
+      points: [
+        "Links stehen die Bilder als Kacheln; die Zahl in der Ecke sagt, wie viele Fragen und Vignetten das Bild zeigen. „Unbenutzt“ zeigt nur Bilder, die nirgends vorkommen, „Fehlt“ Namen, zu denen es keine Datei gibt.",
+        "Rechts siehst du das Bild groß, seine Größe und die Fragen und Vignetten, die es zeigen; ein Klick öffnet sie.",
+        "Umbenennen ändert den Namen der Datei und zugleich jeden Verweis in den Fragen und Vignetten des Pools.",
+        "Ersetzen legt ein anderes Bild unter denselben Namen. Freigegebene Fragen zeigen dann das neue Bild ohne neue Freigabe; eingefrorene Klausuren behalten ihre Kopie.",
+        "Löschen geht nur bei einem Bild, das nirgends verwendet wird, damit keine Frage ihr Bild verliert.",
+      ],
+      tour: [
+        { target: "img-search", title: "Suchen", text: "Nach dem Namen des Bildes oder der Kennung einer Frage, die es zeigt." },
+        { target: "img-filter", title: "Unbenutzt und fehlend", text: "Zeigt nur Bilder, die nirgends vorkommen, oder Namen, zu denen die Datei fehlt." },
+        { target: "img-grid", title: "Die Bilder", text: "Jede Kachel mit der Zahl der Fragen und Vignetten, die das Bild zeigen. Ein Klick zeigt es rechts." },
+        { target: "img-sheet", title: "Ein Bild", text: "Groß, mit Größe und Verwendung; hier benennst du es um, ersetzt oder löschst es." },
+        { target: "img-add", title: "Bild hinzufügen", text: "Kopiert eine PNG-, SVG- oder JPEG-Datei in den Pool." },
+      ],
+    },
+    en: {
+      title: "Images",
+      intro: "Here you look after the figures of all pools of the current module in one place. Questions and vignettes refer to an image by its name; the file is in the pool's images folder.",
+      points: [
+        "On the left are the images as tiles; the number in the corner says how many questions and vignettes show the image. “Unused” shows only images nothing uses, “Missing” names without a file.",
+        "On the right you see the image large, its size, and the questions and vignettes showing it; a click opens them.",
+        "Renaming changes the file name and every reference in the pool's questions and vignettes at the same time.",
+        "Replacing puts another picture under the same name. Released questions then show the new one without a new release; frozen exams keep their copy.",
+        "Only an image nothing uses can be deleted, so that no question loses its figure.",
+      ],
+      tour: [
+        { target: "img-search", title: "Search", text: "By the image's name or the identifier of a question showing it." },
+        { target: "img-filter", title: "Unused and missing", text: "Shows only images nothing uses, or names whose file is missing." },
+        { target: "img-grid", title: "The images", text: "Each tile with the number of questions and vignettes showing the image. A click shows it on the right." },
+        { target: "img-sheet", title: "One image", text: "Large, with size and use; here you rename, replace or delete it." },
+        { target: "img-add", title: "Add image", text: "Copies a PNG, SVG or JPEG file into the pool." },
+      ],
+    },
+  },
+
   "/questions": {
     de: {
       title: "Fragen",

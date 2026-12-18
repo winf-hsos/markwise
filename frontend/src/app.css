@@ -1243,3 +1243,17 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .vignette-questions li { display: flex; align-items: center; gap: 8px; }
 .vignette-questions .link-btn { display: flex; gap: 8px; text-align: left; min-width: 0; }
 .vignette-questions .link-btn .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Images page */
+.image-pane { padding: 12px; }
+.image-grid.page-grid { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.image-split { grid-template-columns: minmax(300px, 46%) minmax(0, 1fr); }
+.image-tile.missing { border-style: dashed; border-color: var(--red); }
+.image-tile.missing .image-thumb svg { width: 22px; height: 22px; stroke: var(--red); }
+.image-uses { position: absolute; top: 6px; right: 6px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--accent); color: #fff; }
+.image-uses.none { background: var(--line); color: var(--ink-soft); }
+.image-pool { font-size: 11px; color: var(--ink-soft); }
+.image-large { display: grid; place-items: center; padding: 16px; background: var(--surface); border-radius: var(--radius-m); }
+.image-large img { max-height: 420px; }
+.image-actions { display: flex; gap: 8px; margin-bottom: 8px; }

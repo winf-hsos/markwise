@@ -36,6 +36,7 @@ Pfade mit Leerzeichen in Anführungszeichen setzen. Lange oder mehrzeilige Texte
 | **Frage** | `single`, `multiple`, `free_text` oder `labels`, Texte je Sprache | `questions/<thema>/<kennung>.yaml` |
 | **Klausurvariante** | Frage mit `variant_of: <Quizfrage>`: gleiches Lernziel, andere Oberfläche | wie eine Frage |
 | **Vignette** | Situation oder Fall, auf den sich mehrere Fragen beziehen (`vignette: <kennung>`) | `vignettes/<kennung>.yaml` |
+| **Bild** | PNG, SVG oder JPEG, von Fragen und Vignetten über den Namen ohne Endung angesprochen (`image: balken`, `images: [a, b]`) | `images/<name>.<endung>` |
 | **Modul** | Lehrveranstaltung, die aus einem oder mehreren Pools zieht | Ordner mit `module.toml` |
 | **Klausur** | Fragen, Abschnitte, Einstellungen, Teilnehmende, Scans, Noten | Ordner unter dem Modul mit `exam.toml` |
 
@@ -111,6 +112,20 @@ Eine Vignette hat keine eigene Freigabe; eine Änderung erreicht auch freigegebe
 ihre Fragen als Block, die Lesezeit zählt einmal. Eine Vignette, auf die Fragen verweisen, lässt sich nicht löschen;
 `question set <pool> <kennung> vignette ""` löst die Zuordnung.
 
+### Bilder
+
+```
+markwise image add <pool> diagramm.svg --name "Balkendiagramm Umsatz" --json
+markwise question set <pool> <kennung> image balkendiagramm-umsatz --json
+markwise question set <pool> <kennung> images '["bild-a", "bild-b"]' --json
+markwise image list <modul oder pool> --unused --json
+markwise image rename <pool> <name> <neuer-name> --json
+```
+
+Ein Bild nie im Ordner `images` von Hand umbenennen: `image rename` zieht alle Verweise in Fragen und Vignetten mit.
+`image replace` ändert, was auch freigegebene Fragen zeigen, ohne neue Freigabe; vorher die prüfende Person fragen,
+wenn `image list` bei dem Bild freigegebene Fragen nennt (`released`). `image delete` geht nur bei unbenutzten Bildern.
+
 ### Den Bestand auswerten
 
 ```
@@ -179,6 +194,11 @@ Vorschlag machen; entscheiden (`exam decide`) und Noten schreiben (`exam grade -
 | `markwise vignette new <pool>` | Vignette anlegen |
 | `markwise vignette set <pool> <kennung> <feld> <wert>` | ein Feld ändern (`title.de`, `text.en`, `time_seconds`, `code.de` …) |
 | `markwise vignette delete <pool> <kennung>` | Vignette ohne Fragen löschen |
+| `markwise image list <pool oder modul>` | Bilder mit den Fragen und Vignetten, die sie zeigen; `--unused`, `--missing` |
+| `markwise image add <pool> <datei>` | PNG, SVG oder JPEG in den Pool kopieren, optional mit `--name` |
+| `markwise image rename <pool> <name> <neu>` | Bild umbenennen; alle Verweise folgen |
+| `markwise image replace <pool> <name> <datei>` | anderes Bild unter demselben Namen |
+| `markwise image delete <pool> <name>` | unbenutztes Bild löschen |
 | `markwise module init <ordner> --name --short-name --pool` | Modul anlegen |
 | `markwise module show <ordner>` | Pools und Klausuren eines Moduls |
 | `markwise module add-pool <ordner> <pool>` | weiteren Pool anbinden |

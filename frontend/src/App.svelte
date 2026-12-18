@@ -5,6 +5,7 @@
   import Questions from "./pages/Questions.svelte";
   import Concepts from "./pages/Concepts.svelte";
   import Vignettes from "./pages/Vignettes.svelte";
+  import Images from "./pages/Images.svelte";
   import Exams from "./pages/Exams.svelte";
   import Settings from "./pages/Settings.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
@@ -27,7 +28,7 @@
 
   // A page, once opened, stays open in the background: switching back finds it as it was left, with its
   // filters, selection, open editor and scroll position, and without reading anything again.
-  const PAGES = { "/modules": Modules, "/concepts": Concepts, "/questions": Questions, "/vignettes": Vignettes, "/exams": Exams, "/settings": Settings };
+  const PAGES = { "/modules": Modules, "/concepts": Concepts, "/questions": Questions, "/vignettes": Vignettes, "/images": Images, "/exams": Exams, "/settings": Settings };
   const opened = $state({ [route.path]: true });
   const scrolls = {};
   let main;
