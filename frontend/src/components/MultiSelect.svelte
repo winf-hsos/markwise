@@ -7,6 +7,20 @@
 
   let open = $state(false);
   let root;
+  let panel = $state(null);
+  let toLeft = $state(false);
+
+  // The list opens to the right of the button, unless the box that clips it (a scrolling pane or the window) has
+  // no room there; then it opens to the left, so that no option is cut off.
+  $effect(() => {
+    if (!panel) return;
+    toLeft = false;
+    let clip = root.parentElement;
+    while (clip && clip !== document.body && getComputedStyle(clip).overflowX === "visible") clip = clip.parentElement;
+    const right = clip && clip !== document.body ? clip.getBoundingClientRect().right : window.innerWidth;
+    const box = panel.getBoundingClientRect();
+    toLeft = box.right > right && root.getBoundingClientRect().right - box.width >= 0;
+  });
 
   const chosen = $derived(options.filter((o) => selected.includes(o.value)));
   const summary = $derived(
@@ -37,7 +51,7 @@
     <span>{summary}</span>
   </button>
   {#if open}
-    <div class="multi-panel" role="group" aria-label={label}>
+    <div class="multi-panel" class:to-left={toLeft} role="group" aria-label={label} bind:this={panel}>
       <button type="button" class="multi-all" disabled={!chosen.length} onclick={() => (selected = [])}>{t("filter.all")}</button>
       {#each options as option (option.value)}
         <label class="multi-option">

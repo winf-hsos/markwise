@@ -548,6 +548,10 @@
 
   async function choose(k, from) {
     chosenKey = k;
+    if (from === "exam") {
+      const row = rows.get(k);
+      followVignette(row?.vignette ? `${row.pool}|${row.vignette}` : null);
+    }
     await tick();
     if (from === "exam") {
       const row = document.querySelector(`.picker-list [data-key="${CSS.escape(k)}"]`);
@@ -1109,7 +1113,32 @@
   // --- choosing questions ---------------------------------------------------------------------
 
   let search = $state("");
-  let filter = $state({ pool: [], concept: [], level: [], type: [], use: ["exam"] });
+  let filter = $state({ pool: [], concept: [], level: [], type: [], use: ["exam"], vignette: [] });
+  // The vignette filter holds pool|id, or "" for questions without a vignette. Choosing a question of a vignette in
+  // the exam, or the vignette itself, sets it to that vignette (`sceneAuto`), so that the list shows the questions
+  // that belong to it; choosing a question without one lifts a filter set this way, never one chosen by hand.
+  let sceneAuto = $state(null);
+  function followVignette(scene) {
+    if (scene) {
+      filter.vignette = [scene];
+      sceneAuto = scene;
+    } else if (sceneAuto) {
+      dropVignetteFilter();
+    }
+  }
+  function dropVignetteFilter() {
+    filter.vignette = [];
+    sceneAuto = null;
+  }
+  $effect(() => {
+    const chosen = filter.vignette;
+    untrack(() => {
+      if (sceneAuto && !(chosen.length === 1 && chosen[0] === sceneAuto)) sceneAuto = null; // changed by hand
+    });
+  });
+  const sceneOptions = $derived([{ value: "", label: t("group.noVignette") },
+    ...(store.vignettes ?? []).map((v) => ({ value: `${v.pool}|${v.id}`, label: pools.length > 1 ? `${v.title} (${v.pool_name})` : v.title }))]);
+  const autoScene = $derived(sceneAuto ? sceneRows.get(sceneAuto) : null);
   // Questions already in the exam can leave the list, so that it shows only what is still to choose from.
   let hideAdded = $state(false);
   function setHideAdded(on) {
@@ -1128,6 +1157,7 @@
         anyOf(filter.level, (v) => q.level === v) &&
         anyOf(filter.type, (v) => q.type === v) &&
         anyOf(filter.use, (v) => (v === "quiz" ? q.quiz : q.exam)) &&
+        anyOf(filter.vignette, (v) => (v === "" ? !q.vignette : `${q.pool}|${q.vignette}` === v)) &&
         words.every((w) => q.search.includes(w)),
     ),
   );
@@ -1363,6 +1393,13 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke-width="1.8" stroke-linecap="round" /></svg></button>
             </div>
           {/if}
+          {#if autoScene}
+            <div class="filling-note scene-note">
+              <span><Icon name="vignette" />{t("vig.followed")}{" · "}<b>{autoScene.title}</b></span>
+              <button class="icon-btn small-icon" title={t("vig.followedEnd")} aria-label={t("vig.followedEnd")} onclick={dropVignetteFilter}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke-width="1.8" stroke-linecap="round" /></svg></button>
+            </div>
+          {/if}
           <div class="q-tools">
             <div class="search">
               <Icon name="search" />
@@ -1381,6 +1418,9 @@
                 options={["single", "multiple", "free_text", "labels"].map((v) => ({ value: v, label: t(`type.${v}`) }))} />
               <MultiSelect bind:selected={filter.use} label={t("q.meta.use")} allLabel={t("q.all.use")}
                 options={[{ value: "exam", label: t("use.exam") }, { value: "quiz", label: t("use.quiz") }]} />
+              {#if store.vignettes?.length || filter.vignette.length}
+                <MultiSelect bind:selected={filter.vignette} label={t("vig.label")} allLabel={t("q.all.vignettes")} options={sceneOptions} />
+              {/if}
             </div>
             <div class="picker-count">
               <span class="hint">{t("q.count", { shown: pickable.length, total: questions.length })}{#if hiddenAdded}{", "}{t(hiddenAdded === 1 ? "exams.hiddenAddedOne" : "exams.hiddenAdded", { n: hiddenAdded })}{/if}</span>
@@ -1539,9 +1579,10 @@
               {@const scene = first ? rendered[first.k]?.vignette : null}
               {@const v = sceneRows.get(entry.scene)}
               {@const numbers = blocks[entry.k] ?? []}
-              <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+              <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
               <li class="exam-vignette" class:in-section={entry.sectionK} class:landed={landedKey === entry.k} data-key={entry.k}
-                oncontextmenu={(e) => openVignetteMenu(e, i)}>
+                class:followed={sceneAuto === entry.scene} oncontextmenu={(e) => openVignetteMenu(e, i)}
+                onclick={(e) => !e.target.closest("button, input, a, select, textarea") && followVignette(entry.scene)}>
                 <div class="vignette-box" class:missing={!v}>
                   <div class="vignette-box-head">
                     <button class="drag-handle" title={t("vig.dragHandle")} aria-label={t("vig.dragHandle")}

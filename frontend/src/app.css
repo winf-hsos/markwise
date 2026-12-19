@@ -488,6 +488,7 @@ button.bar-row:hover { background: var(--surface); }
 .multi-all { justify-self: start; margin-bottom: 4px; padding: 4px 8px; border: 0; background: none; color: var(--accent-strong);
   font: inherit; font-size: 12.5px; cursor: pointer; }
 .multi-all[disabled] { color: var(--faint); cursor: default; }
+.multi-panel.to-left { left: auto; right: 0; }
 .multi-option { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .multi-option:hover { background: var(--surface); }
 .multi-count { margin-left: auto; color: var(--faint); font-size: 12px; }
@@ -1027,6 +1028,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .exam-section.shut { padding-bottom: 8px; }
 .filling-note { position: sticky; top: 33px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px;
   margin: 0 18px 8px; padding: 6px 6px 6px 12px; border-radius: 6px; background: var(--accent-soft); color: var(--ink); font-size: 13px; }
+.scene-note { position: static; }
+.scene-note > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.scene-note > span svg { width: 15px; height: 15px; flex: none; }
 .compact-title { font-weight: 650; white-space: nowrap; }
 .section-compact:not(:first-child) { margin-top: 8px; }
 .section-compact .compact-stem { font-style: italic; color: var(--muted); }
@@ -1237,6 +1241,8 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .exam-vignette { list-style: none; }
 .exam-vignette .vignette-box { margin: 6px 0 2px; border-left: 3px solid var(--ink-faint, #9aa3ad); }
 .exam-vignette.landed .vignette-box { box-shadow: 0 0 0 3px var(--accent-soft); }
+.exam-vignette .vignette-box-head { cursor: pointer; }
+.exam-vignette.followed .vignette-box { border-left-color: var(--accent); }
 .exam-vignette .vignette-box-head .muted { margin-left: 0; }
 .exam-vignette .vignette-box-head .entry-tools { margin-left: auto; display: inline-flex; gap: 2px; }
 .exam-vignette .vignette-box-head .drag-handle svg, .exam-vignette .vignette-box-head .entry-tools svg { width: 16px; height: 16px; opacity: 1; }
