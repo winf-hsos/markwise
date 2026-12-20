@@ -101,6 +101,12 @@ The **?** at the right of the top bar, or **F1**, opens the help for the page th
 
 The texts live in `frontend/src/lib/help.js`, in German and English, and each step names the element it points at by a `data-tour` mark in the pages; `tests/test_help.py` checks that every step still finds its mark, so that a changed page cannot leave a step pointing at nothing.
 
+### Undo and redo
+
+**Ctrl+Z** undoes the last change and **Ctrl+Y** (or **Ctrl+Shift+Z**) redoes it, step by step; the two arrows at the right of the top bar do the same and say, when pointed at, what they would take back, and a short message names what was undone. Every change made in the app counts: editing, creating, releasing, retiring or deleting questions, vignettes, concepts and images, everything about an exam (its settings, questions, sections, vignettes, a new title that moves its folder, drawing, freezing), participants read in or removed, decisions on doubtful cases and questions struck in grading. In a text field, Ctrl+Z takes back the typing in it as usual. The open page reads again what it shows.
+
+Markwise keeps the history while it runs, for the last 50 changes, and in memory only. It watches the files a change writes in the current module and its pools, with their content before and after, and undoing writes the content before back. If one of those files was changed outside Markwise in the meantime (by another program, a colleague through OneDrive, or the command line), Markwise undoes nothing, says which file it was and drops the history, so that nothing done elsewhere is overwritten. Printing, reading scans and writing results are not part of it; their files stay as they are.
+
 ### Setting up a module
 
 On the **Modules** page, **New module** asks for:

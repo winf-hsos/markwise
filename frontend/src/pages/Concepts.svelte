@@ -1,6 +1,7 @@
 <script>
   import { tick, untrack } from "svelte";
   import Icon from "../components/Icon.svelte";
+  import { afterUndo } from "../lib/undo.svelte.js";
   import Dialog from "../components/Dialog.svelte";
   import { ask } from "../lib/confirm.svelte.js";
   import { call } from "../lib/api.js";
@@ -25,6 +26,8 @@
   let addError = $state("");
   let listPane = $state(null);
   let restoredFor = $state("");
+
+  afterUndo(() => load()); // a step back or forward may have changed what this shows
 
   async function load() {
     if (!modulePath) return;

@@ -1106,6 +1106,11 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .topbar-help { margin-left: auto; flex: none; }
 .topbar .path + .topbar-help { margin-left: 8px; }
 .topbar-help svg { width: 19px; height: 19px; }
+.topbar-undo { display: inline-flex; gap: 2px; flex: none; margin-left: auto; }
+.topbar .path + .topbar-undo { margin-left: 8px; }
+.topbar-undo + .topbar-help { margin-left: 0; }
+.topbar-undo svg { width: 18px; height: 18px; }
+.topbar-undo .icon-btn:disabled { opacity: 0.35; cursor: default; }
 .help-points { margin: 0; padding-left: 20px; display: grid; gap: 10px; font-size: 14px; line-height: 1.5; color: var(--ink-soft); }
 .help-hint { margin-right: auto; align-self: center; }
 .tour-veil { position: fixed; inset: 0; z-index: 900; }

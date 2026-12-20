@@ -2,6 +2,7 @@
   import QuestionPreview from "./QuestionPreview.svelte";
   import { ask } from "../lib/confirm.svelte.js";
   import { call } from "../lib/api.js";
+  import { afterUndo } from "../lib/undo.svelte.js";
   import { errorText, t } from "../lib/i18n.svelte.js";
   import { showToast } from "../lib/state.svelte.js";
   import { setDetails, sheet } from "../lib/sheet.svelte.js";
@@ -26,6 +27,13 @@
   }
 
   const same = (q, pool, id) => q?.pool === pool && q?.id === id;
+
+  // A step back or forward may have changed the question: it is read again from its file.
+  afterUndo(() => {
+    const [pool, id] = [question?.pool, question?.id];
+    if (!pool) return;
+    call("get_question", pool, id).then((q) => same(question, pool, id) && (question = q)).catch(() => {});
+  });
 
   function saveFields(fields) {
     const { pool, id } = question;

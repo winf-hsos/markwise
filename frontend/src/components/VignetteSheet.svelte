@@ -7,6 +7,7 @@
   import ImageDialog from "./ImageDialog.svelte";
   import { CODE_LANGUAGES, detectLanguage } from "../lib/highlight.js";
   import { call } from "../lib/api.js";
+  import { afterUndo } from "../lib/undo.svelte.js";
   import { ask } from "../lib/confirm.svelte.js";
   import { findingText, errorText, t, ui } from "../lib/i18n.svelte.js";
   import { setQuestionLanguage, sheet } from "../lib/sheet.svelte.js";
@@ -18,6 +19,13 @@
   // deletion, `onquestions` to show its questions in the question list, `onnew` to start a question for it, and
   // `onopenquestion(id)` to open one of them.
   let { vignette = $bindable(), saving = $bindable(0), onchanged, ondeleted, onquestions, onnew, onopenquestion } = $props();
+
+  // A step back or forward may have changed the vignette: it is read again from its file.
+  afterUndo(() => {
+    const [pool, id] = [vignette?.pool, vignette?.id];
+    if (!pool) return;
+    call("get_vignette", pool, id).then((v) => vignette?.pool === pool && vignette?.id === id && (vignette = v)).catch(() => {});
+  });
 
   const own = $derived(vignette.data);
   const languages = $derived(vignette.languages);

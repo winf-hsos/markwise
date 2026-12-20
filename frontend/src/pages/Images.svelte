@@ -1,6 +1,7 @@
 <script>
   import { tick, untrack } from "svelte";
   import Icon from "../components/Icon.svelte";
+  import { afterUndo } from "../lib/undo.svelte.js";
   import Dialog from "../components/Dialog.svelte";
   import Menu from "../components/Menu.svelte";
   import { call } from "../lib/api.js";
@@ -36,6 +37,8 @@
   let renameOpen = $state(false);
   let newName = $state("");
   let renameError = $state("");
+
+  afterUndo(() => load()); // a step back or forward may have changed what this shows
 
   async function load() {
     if (!modulePath) return;

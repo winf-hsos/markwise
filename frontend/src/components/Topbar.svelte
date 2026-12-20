@@ -3,6 +3,7 @@
   import { t } from "../lib/i18n.svelte.js";
   import { app, setCurrentModule } from "../lib/state.svelte.js";
   import { guide } from "../lib/guide.svelte.js";
+  import { history, undoOrRedo, undoLabel } from "../lib/undo.svelte.js";
 
   let open = $state(false);
 
@@ -37,5 +38,11 @@
   {#if current}
     <span class="path"><Icon name="folder" />{current.path}</span>
   {/if}
+  <div class="topbar-undo">
+    <button class="icon-btn" disabled={!history.undo || history.busy} onclick={() => undoOrRedo("undo")}
+      title={history.undo ? t("undo.button", { what: undoLabel(history.undo) }) : t("undo.nothing")} aria-label={t("undo.label")}><Icon name="undo" /></button>
+    <button class="icon-btn" disabled={!history.redo || history.busy} onclick={() => undoOrRedo("redo")}
+      title={history.redo ? t("redo.button", { what: undoLabel(history.redo) }) : t("redo.nothing")} aria-label={t("redo.label")}><Icon name="redo" /></button>
+  </div>
   <button class="icon-btn topbar-help" title={t("help.button")} aria-label={t("help.button")} onclick={() => (guide.helpOpen = true)}><Icon name="help" /></button>
 </header>

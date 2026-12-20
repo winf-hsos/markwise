@@ -2,6 +2,7 @@
   import { onDestroy, tick } from "svelte";
   import ExamResults from "./ExamResults.svelte";
   import Icon from "./Icon.svelte";
+  import { afterUndo } from "../lib/undo.svelte.js";
   import { call } from "../lib/api.js";
   import { errorText, t, tn } from "../lib/i18n.svelte.js";
   import { app, showToast } from "../lib/state.svelte.js";
@@ -22,6 +23,8 @@
   let entry = $state("");
   let entryField = $state(null);
   let poll = null;
+
+  afterUndo(() => load()); // a step back or forward may have changed what this shows
 
   async function load() {
     try {

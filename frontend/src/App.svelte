@@ -19,6 +19,7 @@
   import { route } from "./lib/router.svelte.js";
   import { app, load, toast, updateSettings } from "./lib/state.svelte.js";
   import { transportName } from "./lib/api.js";
+  import { undoOrRedo } from "./lib/undo.svelte.js";
 
   let devMode = $state(false);
   transportName().then((name) => (devMode = name === "http"));
@@ -48,8 +49,23 @@
     updateSettings({ nav_collapsed: !collapsed });
   }
 
+  // Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) take changes back and do them again, except while typing in a field,
+  // where they undo the typing, and while a dialog is open.
+  const typing = (target) => target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+  function undoKey(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return null;
+    const key = event.key.toLowerCase();
+    const direction = key === "z" ? (event.shiftKey ? "redo" : "undo") : key === "y" && !event.shiftKey ? "redo" : null;
+    if (!direction || typing(event.target) || document.querySelector("dialog[open]") || guide.steps) return null;
+    return direction;
+  }
+
   function onkeydown(event) {
-    if (event.ctrlKey && event.key.toLowerCase() === "b") {
+    const direction = undoKey(event);
+    if (direction) {
+      event.preventDefault();
+      if (!event.repeat) undoOrRedo(direction);
+    } else if (event.ctrlKey && event.key.toLowerCase() === "b") {
       event.preventDefault();
       toggleNav();
     } else if (event.key === "F1" && !guide.steps) {

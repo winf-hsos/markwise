@@ -1,5 +1,6 @@
 <script>
   import Icon from "./Icon.svelte";
+  import { afterUndo } from "../lib/undo.svelte.js";
   import { call } from "../lib/api.js";
   import { ask } from "../lib/confirm.svelte.js";
   import { errorText, t, tn } from "../lib/i18n.svelte.js";
@@ -13,6 +14,8 @@
   let result = $state(null);
   let busy = $state(false);
   let error = $state("");
+
+  afterUndo(() => load()); // a step back or forward may have changed what this shows
 
   async function load() {
     try {

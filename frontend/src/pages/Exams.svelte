@@ -26,6 +26,7 @@
   import GroupHead from "../components/GroupHead.svelte";
   import { groupRows, groupings, keepGrouping, readGrouping } from "../lib/grouping.js";
   import { sheet } from "../lib/sheet.svelte.js";
+  import { afterUndo, movedTo } from "../lib/undo.svelte.js";
 
   // The exams of the current module, and putting one together by hand: its questions in order, with points.
   const modulePath = $derived(app.settings?.current_module || "");
@@ -106,6 +107,23 @@
     remember("exams", modulePath, { open: null });
     call("list_exams", modulePath).then((list) => (exams = list)).catch(() => {});
   }
+
+  // After a step back or forward the exam is read again, at its new place if the step moved its folder; an exam the
+  // step took away closes.
+  afterUndo(() => {
+    if (!current) {
+      if (modulePath) call("list_exams", modulePath).then((list) => (exams = list)).catch(() => {});
+      return;
+    }
+    const path = movedTo(current.path) ?? current.path;
+    if (path !== current.path) current.path = path; // at once, so that nothing asks for the exam at its old place
+    call("get_exam", path)
+      .then((exam) => {
+        current = exam;
+        remember("exams", modulePath, { open: exam.path });
+      })
+      .catch(() => closeExam());
+  });
 
   function created(exam) {
     exams = [exam, ...exams];

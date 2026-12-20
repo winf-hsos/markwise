@@ -11,7 +11,8 @@ import os
 import sys
 from pathlib import Path
 
-from .. import __version__, assist, booklet, catalog, editing, images, lifecycle, participants, scans, settings as user_settings
+from .. import __version__, assist, booklet, catalog, editing, images, lifecycle, participants, scans, undo
+from .. import settings as user_settings
 from ..draw import blueprint_counts, draw, redraw
 from ..exam import (ANSWER_MODES, SCORING_MODES, SHUFFLE_MODES, BlueprintRow, Exam, ExamQuestion, ExamSection,
                     ExamVignette, exams_of)
@@ -44,6 +45,32 @@ def _answer(method):
         except Exception as exc:  # the interface shows the message; nothing may crash the window
             return {"error": str(exc.args[0]) if exc.args else exc.__class__.__name__}
     return wrapper
+
+
+def _undoable(moves=None):
+    """A change the person can take back with Ctrl+Z: what it does to the files of the current module and its pools
+    becomes one step of the history (see `undo`). The answer tells the interface what can be undone and redone now.
+    `moves` names the folders the change moved, from its arguments and answer."""
+    def wrap(method):
+        @functools.wraps(method)
+        def wrapper(self, *args, **kwargs):
+            try:
+                roots = self._undo_roots()
+            except Exception:  # no module open, or it cannot be read: the change happens without a step
+                roots = []
+            answer = self._history.record(method.__name__, roots, lambda: method(self, *args, **kwargs),
+                                          (lambda result: moves(args, result)) if moves else None)
+            if isinstance(answer, dict):
+                answer["undo"] = self._history.state()
+            return answer
+        return wrapper
+    return wrap
+
+
+def _exam_moved(args, answer) -> list[tuple[str, str]]:
+    """An exam whose title or date changed has moved its folder."""
+    path = (answer or {}).get("data", {}).get("path")
+    return [(args[0], path)] if path and args else []
 
 
 def _norm(path: str | Path) -> str:
@@ -121,6 +148,42 @@ class Api:
         self._update_at = 0.0
         self._update_progress = None  # while a release is downloaded or put in place: phase, bytes done and in all
         self._restarting = False  # the new version has been handed over; the window closes and the process ends
+        self._history = undo.History()  # what Ctrl+Z takes back
+
+    # --- undo and redo -----------------------------------------------------------------
+    #
+    # Changes made through the interface can be taken back step by step, and taken back steps done again, while
+    # the app runs (see `markwise.undo`). Each answer says which files the step touched, so that the pages read
+    # again what they show.
+
+    def _undo_roots(self) -> list[Path]:
+        path = user_settings.load().current_module
+        if not path or not (Path(path) / MODULE_FILE).exists():
+            return []
+        module = Module.open(path)
+        return [module.root, *(module.pool_root(ref) for ref in module.pools)]
+
+    @_answer
+    def undo_state(self) -> dict:
+        return self._history.state()
+
+    @_answer
+    def undo(self) -> dict:
+        return self._undo_move(self._history.undo)
+
+    @_answer
+    def redo(self) -> dict:
+        return self._undo_move(self._history.redo)
+
+    def _undo_move(self, move) -> dict:
+        try:
+            step = move()
+        except undo.UndoConflict as exc:
+            raise Refusal("undo_conflict", f"changed elsewhere since: {exc}", files=", ".join(f.name for f in exc.files)) from exc
+        if step is None:
+            return {"label": None, "files": [], "moves": [], "state": self._history.state()}
+        return {"label": step.label, "files": [str(c[0]) for c in step.changes],
+                "moves": [[str(a), str(b)] for a, b in step.moves], "state": self._history.state()}
 
     # --- basics ----------------------------------------------------------------------
 
@@ -217,6 +280,7 @@ class Api:
         _remember_module(path)
         return {"module": _module_entry(path), **outcome}
 
+    @_undoable()
     @_answer
     def rename_module(self, path: str, spec: dict) -> dict:
         """Change the module's name, short name and English name; the English one is what English exams print."""
@@ -263,6 +327,7 @@ class Api:
         user_settings.save(current)
         return current.to_dict()
 
+    @_undoable()
     @_answer
     def add_pool(self, module_path: str, pool_spec: dict) -> dict:
         module = Module.open(module_path)
@@ -274,6 +339,7 @@ class Api:
         module.save()
         return {"module": _module_entry(module_path), **outcome}
 
+    @_undoable()
     @_answer
     def set_pool_languages(self, pool_path: str, languages: list) -> dict:
         """Change the languages of a pool; reports how many questions then lack a text in an added language."""
@@ -287,6 +353,7 @@ class Api:
                                                        for lang in added))
         return {**_pool_entry(str(pool.root)), "added": added, "untranslated": untranslated}
 
+    @_undoable()
     @_answer
     def remove_pool(self, module_path: str, pool_path: str) -> dict:
         """Detach a pool from the module; the pool itself stays untouched."""
@@ -335,6 +402,7 @@ class Api:
         if sys.platform == "win32":
             os.startfile(target)  # noqa: S606 (a question file inside an opened pool)
 
+    @_undoable()
     @_answer
     def create_question(self, pool_path: str, concept: str, qtype: str, new_concept: dict | None = None,
                         vignette: str = "") -> dict:
@@ -360,12 +428,14 @@ class Api:
             raise Refusal("concept_exists", f"a concept named {name} exists already", name=name.strip())
         return pool.add_concept(name, description)
 
+    @_undoable()
     @_answer
     def add_concept(self, pool_path: str, name: str, description: str = "") -> dict:
         pool = Pool.open(pool_path)
         cid = self._add_concept(pool, name, description)
         return next(c for c in pool.concept_info() if c["id"] == cid)
 
+    @_undoable()
     @_answer
     def update_concept(self, pool_path: str, cid: str, name: str, description: str) -> dict:
         """Rename or describe a concept; its identifier, folder and questions stay."""
@@ -389,6 +459,7 @@ class Api:
                 result.extend(catalog.concept_overview(Pool.open(root), language))
         return result
 
+    @_undoable()
     @_answer
     def delete_concept(self, pool_path: str, cid: str) -> None:
         """Remove a concept without questions."""
@@ -411,6 +482,7 @@ class Api:
         """Findings for the fields as they stand in the editor, before saving."""
         return editing.check_fields(Pool.open(pool_path), qid, fields)
 
+    @_undoable()
     @_answer
     def save_question(self, pool_path: str, qid: str, fields: dict, mtime_ns: str | None = None,
                       force: bool = False) -> dict:
@@ -430,11 +502,13 @@ class Api:
         except KeyError:
             raise Refusal("vignette_missing", f"the pool has no vignette {vid}", id=vid) from None
 
+    @_undoable()
     @_answer
     def create_vignette(self, pool_path: str, title: str = "", lang: str = "") -> dict:
         pool = Pool.open(pool_path)
         return catalog.vignette_detail(pool, pool.new_vignette(title, lang=lang).id)
 
+    @_undoable()
     @_answer
     def save_vignette(self, pool_path: str, vid: str, fields: dict, mtime_ns: str | None = None,
                       force: bool = False) -> dict:
@@ -447,6 +521,7 @@ class Api:
             raise Refusal("vignette_missing", f"the pool has no vignette {vid}", id=vid) from None
         return {"changed": changed, "vignette": catalog.vignette_detail(pool, vignette.id)}
 
+    @_undoable()
     @_answer
     def delete_vignette(self, pool_path: str, vid: str) -> None:
         """Remove a vignette that no question refers to."""
@@ -486,12 +561,14 @@ class Api:
         except images.ImageError as exc:
             raise Refusal(exc.code, str(exc), **exc.params) from None
 
+    @_undoable()
     @_answer
     def rename_image(self, pool_path: str, old: str, new: str) -> dict:
         """Give a figure a new name; every question and vignette of the pool follows."""
         name, changed = self._figure_step(images.rename, Pool.open(pool_path), old, new)
         return {"name": name, "changed": changed}
 
+    @_undoable()
     @_answer
     def replace_image(self, pool_path: str, name: str, source: str) -> dict:
         """Put another picture behind a figure, keeping its name."""
@@ -499,11 +576,13 @@ class Api:
         files = self._figure_step(images.replace, pool, name, (source or "").strip())
         return {"name": name, "files": files, "data": catalog.data_url(pool.image_file(name))}
 
+    @_undoable()
     @_answer
     def delete_image(self, pool_path: str, name: str) -> dict:
         """Remove a figure that nothing shows."""
         return {"deleted": self._figure_step(images.delete, Pool.open(pool_path), name)}
 
+    @_undoable()
     @_answer
     def add_image(self, pool_path: str, source: str) -> dict:
         """Copy an image file into the pool, so that questions can show it."""
@@ -528,10 +607,12 @@ class Api:
             raise Refusal(exc.code, str(exc), id=qid) from None
         return catalog.detail(pool, question.id)
 
+    @_undoable()
     @_answer
     def release_question(self, pool_path: str, qid: str) -> dict:
         return self._step(lifecycle.release, pool_path, qid)
 
+    @_undoable()
     @_answer
     def release_questions(self, items: list[dict]) -> dict:
         """Release the drafts among [{pool, id}], for example every question the list shows; questions with errors
@@ -546,22 +627,27 @@ class Api:
             refused += [{"pool": pool_path, "id": qid, "code": code} for qid, code in kept.items()]
         return {"released": released, "refused": refused}
 
+    @_undoable()
     @_answer
     def withdraw_release(self, pool_path: str, qid: str) -> dict:
         return self._step(lifecycle.withdraw, pool_path, qid)
 
+    @_undoable()
     @_answer
     def create_variant(self, pool_path: str, qid: str) -> dict:
         return self._step(lifecycle.create_variant, pool_path, qid)
 
+    @_undoable()
     @_answer
     def retire_question(self, pool_path: str, qid: str) -> dict:
         return self._step(lifecycle.retire, pool_path, qid)
 
+    @_undoable()
     @_answer
     def restore_question(self, pool_path: str, qid: str) -> dict:
         return self._step(lifecycle.restore, pool_path, qid)
 
+    @_undoable()
     @_answer
     def move_question(self, pool_path: str, qid: str, concept: str) -> dict:
         """Put a question, with its exam variants, under another concept; its identifier stays."""
@@ -574,6 +660,7 @@ class Api:
         detail["moved"] = [q.id for q in moved]
         return detail
 
+    @_undoable()
     @_answer
     def delete_question(self, pool_path: str, qid: str, variants: str | None = None) -> dict:
         """Delete a draft; anything else is retired, so that its identifier is never given again. A draft with
@@ -666,6 +753,7 @@ class Api:
         """The exams of a module, newest first."""
         return [self._exam_entry(e) for e in sorted(exams_of(Module.open(module_path)), key=lambda e: e.date, reverse=True)]
 
+    @_undoable()
     @_answer
     def create_exam(self, module_path: str, spec: dict) -> dict:
         if not (spec.get("title") or "").strip():
@@ -705,6 +793,7 @@ class Api:
     def get_exam(self, exam_path: str) -> dict:
         return self._exam_detail(Exam.open(exam_path))
 
+    @_undoable(_exam_moved)
     @_answer
     def update_exam(self, exam_path: str, fields: dict) -> dict:
         """Change an exam: its settings, examiners, and its questions as [{pool, id, points}] in their order, with
@@ -780,6 +869,7 @@ class Api:
         exam.save()
         return self._exam_detail(exam)
 
+    @_undoable()
     @_answer
     def assign_vignette(self, exam_path: str, pool_path: str, qid: str, vignette: str) -> dict:
         """Let a question of the exam refer to a vignette, or to none with "": the question changes in its pool, and
@@ -803,6 +893,7 @@ class Api:
             raise Refusal("exam_frozen", f"{exam.title} is frozen; unfreeze it to change it")
         return exam, Module.around(exam.root)
 
+    @_undoable()
     @_answer
     def draw_exam(self, exam_path: str, avoid_other_exams: bool = True) -> dict:
         """Replace the exam's questions by questions drawn by its blueprint; sections stay."""
@@ -815,6 +906,7 @@ class Api:
                 "shortfalls": [{"concept": exam.blueprint[s.row].concept, "wanted": s.wanted, "found": s.found}
                                for s in report.shortfalls]}
 
+    @_undoable()
     @_answer
     def redraw_question(self, exam_path: str, pool_path: str, qid: str) -> dict:
         """Swap one question for another of its concept (and the level its blueprint row asks for); its points stay."""
@@ -830,6 +922,7 @@ class Api:
         exam.save()
         return {**self._exam_detail(exam), "old": qid, "new": new.id}
 
+    @_undoable()
     @_answer
     def freeze_exam(self, exam_path: str) -> dict:
         """Copy the exam's questions into its folder; it reads them from there and cannot be changed afterwards."""
@@ -840,6 +933,7 @@ class Api:
             raise Refusal(exc.code, str(exc), **exc.params) from None
         return {**self._exam_detail(exam), "copied": report.questions}
 
+    @_undoable()
     @_answer
     def unfreeze_exam(self, exam_path: str) -> dict:
         exam = Exam.open(exam_path)
@@ -858,6 +952,7 @@ class Api:
         return {"path": path, "header": header, "rows": rows[:5], "total": len(rows),
                 "columns": participants.guess_columns(header)}
 
+    @_undoable()
     @_answer
     def import_participants(self, exam_path: str, path: str, columns: dict) -> dict:
         """Take the participant list from the export; booklet numbers stay with their student numbers."""
@@ -870,6 +965,7 @@ class Api:
         return {**self._exam_detail(exam), "imported": {"total": report.total, "added": report.added,
                                                         "kept": report.kept, "removed": report.removed}}
 
+    @_undoable()
     @_answer
     def remove_participants(self, exam_path: str) -> dict:
         exam = Exam.open(exam_path)
@@ -996,6 +1092,7 @@ class Api:
     def forget_scan(self, exam_path: str, file: str) -> dict:
         return self._scans(scans.remove_scan, Exam.open(exam_path), file)
 
+    @_undoable()
     @_answer
     def decide_case(self, exam_path: str, key: str, value=None) -> dict:
         """A person's decision on a doubtful case, noted with the name Markwise uses for changes; None takes it back."""
@@ -1036,6 +1133,7 @@ class Api:
         from .. import grading
         return self._grading(grading.grade, Exam.open(exam_path))
 
+    @_undoable()
     @_answer
     def strike_question(self, exam_path: str, number: int, on: bool) -> dict:
         from .. import grading

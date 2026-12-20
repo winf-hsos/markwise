@@ -20,6 +20,12 @@ function getTransport() {
   return transport;
 }
 
+// Every change that can be undone answers with what can be undone and redone now (see undo.svelte.js).
+let undoListener = null;
+export function onUndoState(listener) {
+  undoListener = listener;
+}
+
 export async function call(method, ...args) {
   let result;
   if ((await getTransport()) === "webview") {
@@ -33,6 +39,7 @@ export async function call(method, ...args) {
     if (!response.ok) throw new Error(`${method}: HTTP ${response.status}`);
     result = await response.json();
   }
+  if (result && result.undo) undoListener?.(result.undo);
   if (result && result.error) {
     const error = new Error(result.error);
     error.code = result.code ?? null;
