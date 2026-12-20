@@ -3,7 +3,10 @@
 
   // A filter with several choices: a button that names what is chosen, and a list of check boxes below it.
   // Nothing chosen means everything is shown; the button then names the filter and says "all" on pointing at it.
-  let { selected = $bindable([]), options = [], allLabel, label } = $props();
+  // As a choice rather than a filter (the concepts of a section), `noneLabel` names the empty choice on the button,
+  // `clearLabel` the button that empties it, and `onchange` hears of every change.
+  let { selected = $bindable([]), options = [], allLabel, label, noneLabel = "", clearLabel = "", disabled = false,
+    onchange = null } = $props();
 
   let open = $state(false);
   let root;
@@ -24,11 +27,16 @@
 
   const chosen = $derived(options.filter((o) => selected.includes(o.value)));
   const summary = $derived(
-    chosen.length === 0 ? label : chosen.length === 1 ? chosen[0].label : `${chosen[0].label} +${chosen.length - 1}`,
+    chosen.length === 0 ? noneLabel || label : chosen.length === 1 ? chosen[0].label : `${chosen[0].label} +${chosen.length - 1}`,
   );
 
   function toggle(value) {
-    selected = selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value];
+    choose(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
+  }
+
+  function choose(list) {
+    selected = list;
+    onchange?.(list);
   }
 
   function onwindowclick(event) {
@@ -46,13 +54,13 @@
 <svelte:window onclick={onwindowclick} />
 
 <div class="multi" bind:this={root} {onkeydown}>
-  <button type="button" class="select multi-button" class:active={chosen.length} aria-haspopup="true" aria-expanded={open}
+  <button type="button" class="select multi-button" class:active={chosen.length} aria-haspopup="true" aria-expanded={open} {disabled}
     aria-label={label} title={chosen.length ? `${label}: ${chosen.map((o) => o.label).join(", ")}` : allLabel} onclick={() => (open = !open)}>
     <span>{summary}</span>
   </button>
   {#if open}
     <div class="multi-panel" class:to-left={toLeft} role="group" aria-label={label} bind:this={panel}>
-      <button type="button" class="multi-all" disabled={!chosen.length} onclick={() => (selected = [])}>{t("filter.all")}</button>
+      <button type="button" class="multi-all" disabled={!chosen.length} onclick={() => choose([])}>{clearLabel || t("filter.all")}</button>
       {#each options as option (option.value)}
         <label class="multi-option">
           <input type="checkbox" checked={selected.includes(option.value)} onchange={() => toggle(option.value)} />

@@ -135,10 +135,10 @@ def _place(exam: Exam, by_row: list[list[ExamQuestion]]) -> None:
     taken: set[int] = set()
     placed: dict[str, list[ExamQuestion]] = {s.id: [] for s in sections}
     for section in sections:
-        if not section.concept:
+        if not section.concepts:
             continue
         for index, row in enumerate(exam.blueprint):
-            if index not in taken and (row.pool, row.concept) == (section.pool, section.concept):
+            if index not in taken and (row.pool, row.concept) in section.concepts:
                 placed[section.id].extend(by_row[index])
                 taken.add(index)
     loose = [q for index, questions in enumerate(by_row) if index not in taken for q in questions]

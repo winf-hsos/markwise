@@ -165,18 +165,50 @@ def test_a_section_about_one_concept_points_out_questions_about_another(module):
     q = pool.new_question("shapes", "single", author="")
     exam.add(module, pool.root, "co-001")
     exam.add(module, pool.root, q.id)
-    exam.set_flat([ExamSection("s1", "Colours", pool=module.pools[0], concept="colours"), *exam.questions])
+    exam.set_flat([ExamSection("s1", "Colours", concepts=[(module.pools[0], "colours")]), *exam.questions])
     exam.save()
+    assert 'concept = "colours"' in (exam.root / "exam.toml").read_text(encoding="utf-8")  # one, as older versions read it
     again = Exam.open(exam.root)
-    assert (again.sections[0].pool, again.sections[0].concept) == (module.pools[0], "colours")
+    assert again.sections[0].concepts == [(module.pools[0], "colours")]
     found = [(f.code, f.question) for f in again.check(module) if f.code == "exam_section_concept"]
     assert found == [("exam_section_concept", q.id)]
     entry = Api().get_exam(str(exam.root))["data"]["entries"][0]
-    assert entry["concept"] == "colours" and entry["pool"] == str(pool.root)
-    entry["concept"] = ""
+    assert entry["concepts"] == [{"pool": str(pool.root), "concept": "colours"}]
+    entry["concepts"] = []
     rest = Api().get_exam(str(exam.root))["data"]["entries"][1:]
     Api().update_exam(str(exam.root), {"entries": [entry, *rest]})
-    assert Exam.open(exam.root).sections[0].concept == ""
+    assert Exam.open(exam.root).sections[0].concepts == []
+
+
+def test_a_section_may_draw_from_several_concepts(module, capsys):
+    from markwise import cli
+    exam = Exam.create(module, "Topics", "2027-01-21", "en", author="")
+    pool = module.open_pools()[0]
+    shapes = pool.new_question("shapes", "single", author="")
+    other = pool.new_question(pool.add_concept("Numbers"), "single", author="")
+    for qid in ("co-001", shapes.id, other.id):
+        exam.add(module, pool.root, qid)
+    exam.save()
+    entries = Api().get_exam(str(exam.root))["data"]["entries"]
+    section = {"section": "", "title": "Teil A", "note": "",
+               "concepts": [{"pool": str(pool.root), "concept": c} for c in ("colours", "shapes", "colours")]}
+    Api().update_exam(str(exam.root), {"entries": [section, *entries]})
+    text = (exam.root / "exam.toml").read_text(encoding="utf-8")
+    again = Exam.open(exam.root)
+    assert again.sections[0].concepts == [(module.pools[0], "colours"), (module.pools[0], "shapes")]  # once each
+    assert "concepts" in text and 'concept = "shapes"' in text
+    found = [f.question for f in again.check(module) if f.code == "exam_section_concept"]
+    assert found == [other.id]
+    entry = Api().get_exam(str(exam.root))["data"]["entries"][0]
+    assert [c["concept"] for c in entry["concepts"]] == ["colours", "shapes"]
+    # the command line names several with a repeated --concept
+    assert cli.main(["exam", "section", str(exam.root), "--title", "Teil B", "--concept", "shapes",
+                     "--concept", "numbers", "--json"]) == 0
+    capsys.readouterr()
+    assert Exam.open(exam.root).sections[1].concepts == [(module.pools[0], "shapes"), (module.pools[0], "numbers")]
+    cli.main(["exam", "show", str(exam.root), "--json"])  # exit code 1: the exam has findings
+    shown = json.loads(capsys.readouterr().out)["sections"]
+    assert [c["concept"] for c in shown[1]["concepts"]] == ["shapes", "numbers"]
 
 
 def test_the_question_list_carries_each_language_for_an_exam_in_another_one(module):

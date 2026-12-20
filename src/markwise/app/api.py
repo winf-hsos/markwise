@@ -683,8 +683,9 @@ class Api:
         # Questions and blueprint rows name their pool by the module's folder, also once the exam is frozen, so that
         # the page finds them among the pool's questions; what the booklet shows is read from the exam's own copy.
         module = Module.around(exam.root)
-        entries = [{"section": item.id, "title": item.title, "note": item.note, "concept": item.concept,
-                    "pool": str(module.pool_root(item.pool)) if item.concept else ""} if isinstance(item, ExamSection)
+        entries = [{"section": item.id, "title": item.title, "note": item.note,
+                    "concepts": [{"pool": str(module.pool_root(pool)), "concept": concept} for pool, concept in item.concepts]}
+                   if isinstance(item, ExamSection)
                    else {"vignette": item.id, "pool": str(module.pool_root(item.pool))} if isinstance(item, ExamVignette)
                    else {"pool": str(module.pool_root(item.pool)), "id": item.id, "points": item.points}
                    for item in exam.flat_together(module)]
@@ -765,10 +766,13 @@ class Api:
                 if e.get("vignette"):
                     items.append(ExamVignette(exam.pool_ref(module, e["pool"]), str(e["vignette"])))
                 elif "section" in e:
-                    concept = str(e.get("concept") or "")
+                    # several concepts as a list; one as `pool` and `concept`, as the page sent it before
+                    chosen = e.get("concepts") if isinstance(e.get("concepts"), list) \
+                        else [{"pool": e.get("pool"), "concept": e.get("concept")}] if e.get("concept") else []
+                    concepts = list(dict.fromkeys((exam.pool_ref(module, c["pool"]), str(c["concept"]))
+                                                  for c in chosen if c.get("concept") and c.get("pool")))
                     items.append(ExamSection(str(e["section"] or exam.new_section_id()), str(e.get("title") or ""),
-                                             str(e.get("note") or ""), pool=exam.pool_ref(module, e["pool"]) if concept else "",
-                                             concept=concept))
+                                             str(e.get("note") or ""), concepts=concepts))
                 else:
                     items.append(ExamQuestion(exam.pool_ref(module, e["pool"]), str(e["id"]), float(e["points"])))
             exam.set_flat(items)

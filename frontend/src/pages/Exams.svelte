@@ -208,7 +208,7 @@
   }
 
   const plainEntries = (list) => list.map((e) => (e.section != null
-    ? { section: e.section, title: e.title ?? "", note: e.note ?? "", pool: e.pool ?? "", concept: e.concept ?? "" }
+    ? { section: e.section, title: e.title ?? "", note: e.note ?? "", concepts: (e.concepts ?? []).map((c) => ({ pool: c.pool, concept: c.concept })) }
     : e.vignette ? { vignette: e.vignette, pool: e.pool }
     : { pool: e.pool, id: e.id, points: Number(e.points) }));
 
@@ -228,13 +228,14 @@
 
   // --- what a section draws from, and which one is being filled ---------------------------------------
   //
-  // A section may name a concept. The section being filled, chosen with the plus in its heading or by giving it a
-  // concept, decides where the plus on the left puts a question; with a concept, the list on the left shows only
-  // the questions about it.
+  // A section may name concepts, none, one or several. The section being filled, chosen with the plus in its heading
+  // or by giving it a concept, decides where the plus on the left puts a question; with concepts, the list on the left
+  // shows only the questions about them.
 
   let fillingKey = $state(null);
   const filling = $derived(entries.find((e) => e.k === fillingKey && e.kind === "section") ?? null);
-  const fillingName = $derived(filling?.concept ? (concepts.find(([p, c]) => p === filling.pool && c === filling.concept)?.[2] ?? filling.concept) : "");
+  const fillingName = $derived((filling?.concepts ?? [])
+    .map((x) => concepts.find(([p, c]) => p === x.pool && c === x.concept)?.[2] ?? x.concept).join(", "));
   function fill(section) {
     fillingKey = fillingKey === section.k ? null : section.k;
   }
@@ -245,12 +246,16 @@
       .sort((a, b) => a[2].localeCompare(b[2])),
   );
 
-  function setConcept(index, value) {
+  // The concepts of a section, as the choice gives them: pool|concept each.
+  const sectionConcepts = (entry) => (entry.concepts ?? []).map((c) => `${c.pool}|${c.concept}`);
+  function setConcepts(index, values) {
     if (guard()) return;
-    const [pool, concept] = value ? value.split("|") : ["", ""];
-    current.entries[index].pool = pool;
-    current.entries[index].concept = concept;
-    if (concept) fillingKey = entries[index].k;
+    const before = sectionConcepts(current.entries[index]);
+    current.entries[index].concepts = values.map((v) => {
+      const at = v.indexOf("|");
+      return { pool: v.slice(0, at), concept: v.slice(at + 1) };
+    });
+    if (values.some((v) => !before.includes(v))) fillingKey = entries[index].k;
     save({ entries: plainEntries(current.entries) });
   }
 
@@ -1197,7 +1202,7 @@
         q.status !== "retired" &&
         anyOf(filter.pool, (v) => q.pool === v) &&
         anyOf(filter.concept, (v) => q.concept === v) &&
-        (!filling?.concept || (q.pool === filling.pool && q.concept === filling.concept)) &&
+        (!filling?.concepts?.length || filling.concepts.some((c) => q.pool === c.pool && q.concept === c.concept)) &&
         anyOf(filter.level, (v) => q.level === v) &&
         anyOf(filter.type, (v) => q.type === v) &&
         anyOf(filter.use, (v) => (v === "quiz" ? q.quiz : q.exam)) &&
@@ -1647,11 +1652,14 @@
                   <div class="section-more">
                     <input class="section-note" value={entry.note} disabled={locked} placeholder={t("exams.sectionNote")} aria-label={t("exams.sectionNote")}
                       onchange={(e) => setSection(i, "note", e.currentTarget.value.trim())} />
-                    <select class="select select-small section-concept" disabled={locked} aria-label={t("exams.sectionConcept")} title={t("exams.sectionConceptHint")}
-                      value={entry.concept ? `${entry.pool}|${entry.concept}` : ""} onchange={(e) => setConcept(i, e.currentTarget.value)}>
-                      <option value="">{t("exams.noConcept")}</option>
-                      {#each concepts as [pool, id, name] (pool + id)}<option value={`${pool}|${id}`}>{name}</option>{/each}
-                    </select>
+                    <div class="section-concept" title={t("exams.sectionConceptHint")}>
+                      <MultiSelect selected={sectionConcepts(entry)} onchange={(values) => setConcepts(i, values)} disabled={locked}
+                        label={t("exams.sectionConcept")} noneLabel={t("exams.noConcept")} allLabel={t("exams.sectionConceptHint")}
+                        clearLabel={t("exams.noConcept")} options={[
+                          ...sectionConcepts(entry).filter((v) => !concepts.some(([p, c]) => `${p}|${c}` === v))
+                            .map((v) => ({ value: v, label: v.slice(v.indexOf("|") + 1) })),
+                          ...concepts.map(([pool, id, name]) => ({ value: `${pool}|${id}`, label: name }))]} />
+                    </div>
                   </div>
                 {/if}
                 {#each sectionFindings(entry.section) as f}<span class="entry-finding {f.severity}">{findingText(f)}</span>{/each}

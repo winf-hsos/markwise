@@ -68,8 +68,25 @@ class ExamSection:
     title: str
     note: str = ""  # a few words for the students below the title
     before: int = 0  # the section starts before this question (0-based); len(questions) for one at the end
-    pool: str = ""  # optionally the concept the section draws from: its pool as the module refers to it …
-    concept: str = ""  # … and the concept's identifier in that pool
+    # the concepts the section draws from, none, one or several: (pool as the module refers to it, concept)
+    concepts: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _section_concepts(raw: dict) -> list[tuple[str, str]]:
+    """The concepts of a section in exam.toml: a list `concepts` of pool and concept, or, as before there could be
+    several and still for a single one, `pool` and `concept`."""
+    if isinstance(raw.get("concepts"), list):
+        return [(str(c.get("pool", "")), str(c["concept"])) for c in raw["concepts"] if isinstance(c, dict) and c.get("concept")]
+    return [(str(raw.get("pool", "")), str(raw["concept"]))] if raw.get("concept") else []
+
+
+def _section_concepts_toml(section: ExamSection) -> dict:
+    """A single concept is written as before, so that older versions of Markwise still read it."""
+    if len(section.concepts) == 1:
+        return {"pool": section.concepts[0][0], "concept": section.concepts[0][1]}
+    if section.concepts:
+        return {"concepts": [{"pool": pool, "concept": concept} for pool, concept in section.concepts]}
+    return {}
 
 
 @dataclass
@@ -167,7 +184,7 @@ class Exam:
             questions=[ExamQuestion(str(q["pool"]), str(q["id"]), float(q.get("points", 1)))
                        for q in raw.get("questions", [])],
             sections=[ExamSection(str(s.get("id") or f"s{i + 1}"), str(s.get("title", "")), str(s.get("note", "")),
-                                  int(s.get("before", 0)), str(s.get("pool", "")), str(s.get("concept", "")))
+                                  int(s.get("before", 0)), _section_concepts(s))
                       for i, s in enumerate(raw.get("sections", []))],
             vignettes=[ExamVignette(str(v["pool"]), str(v["id"]), int(v.get("before", 0)), int(v.get("after", 0)))
                        for v in raw.get("vignettes", []) if v.get("pool") and v.get("id")],
@@ -247,9 +264,8 @@ class Exam:
             "hide_parts": self.hide_parts,
             "blueprint": [row.to_toml() for row in self.blueprint],
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in self.questions],
-            "sections": [{k: v for k, v in (("id", s.id), ("title", s.title), ("note", s.note), ("before", s.before),
-                                            ("pool", s.pool if s.concept else ""), ("concept", s.concept)) if v != ""}
-                         for s in self.sections],
+            "sections": [{**{k: v for k, v in (("id", s.id), ("title", s.title), ("note", s.note), ("before", s.before))
+                             if v != ""}, **_section_concepts_toml(s)} for s in self.sections],
             "vignettes": [{k: v for k, v in (("pool", g.pool), ("id", g.id), ("before", g.before), ("after", g.after))
                            if v != 0 or k == "before"} for g in self.vignettes],
         }
@@ -499,8 +515,8 @@ class Exam:
                         f"{len(question.labels)} markers give {each:.2f} each", id=entry.id, points=f"{entry.points:g}",
                         count=len(question.labels), each=f"{each:.2f}".rstrip("0").rstrip("."))
             section = self.section_of(index)
-            if section and section.concept and (section.pool, section.concept) != (entry.pool, question.concept):
-                add(WARNING, entry.id, "exam_section_concept", f"{entry.id} is not about the concept of {section.title}",
+            if section and section.concepts and (entry.pool, question.concept) not in section.concepts:
+                add(WARNING, entry.id, "exam_section_concept", f"{entry.id} is not about any concept of {section.title}",
                     id=entry.id, title=section.title)
             family = question.variant_of or question.id
             parents.setdefault(f"{entry.pool}|{family}", []).append(entry.id)

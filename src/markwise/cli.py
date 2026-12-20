@@ -525,8 +525,9 @@ def _exam_report(exam) -> dict:
             "participants": len(participants.load(exam)),
             "blueprint": [{**row.to_toml(), **count} for row, count in zip(exam.blueprint, counts)],
             "questions": [{"pool": q.pool, "id": q.id, "points": q.points} for q in exam.questions],
-            "sections": [{"id": s.id, "title": s.title, "note": s.note, "before": s.before, "pool": s.pool,
-                          "concept": s.concept, "points": exam.section_points(s)} for s in exam.sections],
+            "sections": [{"id": s.id, "title": s.title, "note": s.note, "before": s.before,
+                          "concepts": [{"pool": pool, "concept": concept} for pool, concept in s.concepts],
+                          "points": exam.section_points(s)} for s in exam.sections],
             "vignettes": [{"pool": v.pool, "id": v.id, "before": v.before} for v in exam.vignettes],
             "findings": [f.to_dict() for f in exam.check(module)]}
 
@@ -601,8 +602,8 @@ def cmd_exam_section(args) -> int:
         raise ValueError("a new section needs --title")
     module = Module.around(exam.root)
     pool = exam.pool_ref(module, args.pool) if args.pool else (module.pools[0] if args.concept and module.pools else "")
-    section = ExamSection(exam.new_section_id(), args.title, args.note or "", pool=pool if args.concept else "",
-                          concept=args.concept or "")
+    section = ExamSection(exam.new_section_id(), args.title, args.note or "",
+                          concepts=[(pool, c) for c in dict.fromkeys(args.concept or [])])
     if args.before:
         at = next((n for n, i in enumerate(items) if isinstance(i, ExamQuestion) and i.id == args.before), None)
         if at is None:
@@ -1202,8 +1203,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--note", help="a few words for the students below the title")
     p.add_argument("--before", metavar="ID", help="the question the section starts with (default: at the end)")
     p.add_argument("--remove", metavar="SECTION", help="remove this section; its questions stay")
-    p.add_argument("--concept", help="the concept the section draws from (its questions are checked against it)")
-    p.add_argument("--pool", help="the pool of that concept, if the module has several (default: its first)")
+    p.add_argument("--concept", action="append",
+                   help="a concept the section draws from (its questions are checked against them); may be repeated")
+    p.add_argument("--pool", help="the pool of those concepts, if the module has several (default: its first)")
     p.set_defaults(func=cmd_exam_section)
     p = exam.add_parser("rename", parents=[common], help="give an exam a new title or date; its folder follows")
     p.add_argument("exam")

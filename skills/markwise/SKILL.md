@@ -209,7 +209,7 @@ Vorschlag machen; entscheiden (`exam decide`) und Noten schreiben (`exam grade -
 | `markwise exam show <klausur>` | Fragen, Punkte, Zeit, Befunde |
 | `markwise exam add <klausur> <pool> <kennung>` | Frage aufnehmen |
 | `markwise exam remove <klausur> <kennung>` | Frage herausnehmen |
-| `markwise exam section <klausur> --title` | Abschnitt anlegen oder mit `--remove` entfernen |
+| `markwise exam section <klausur> --title [--concept <id> …]` | Abschnitt anlegen, wahlweise zu einem oder mehreren Themen (`--concept` mehrfach), oder mit `--remove` entfernen |
 | `markwise exam rename <klausur>` | Titel oder Datum ändern |
 | `markwise exam settings <klausur>` | Dauer, Mischen, Bewertung, Reserveexemplare, Prüfende |
 | `markwise exam blueprint <klausur> --concept` | Zeile im Bauplan anlegen oder mit `--clear` leeren |

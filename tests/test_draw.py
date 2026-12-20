@@ -86,7 +86,7 @@ def test_drawing_takes_released_and_piloted_questions_only(tmp_path):
 def test_drawn_questions_go_into_the_section_about_their_concept(module):
     exam = Exam.create(module, "Klausur", "2027-01-21", author="")
     ref = module.pools[0]
-    exam.sections = [ExamSection("s1", "Teil A", pool=ref, concept="beta"), ExamSection("s2", "Teil B", pool=ref, concept="alpha")]
+    exam.sections = [ExamSection("s1", "Teil A", concepts=[(ref, "beta")]), ExamSection("s2", "Teil B", concepts=[(ref, "alpha")])]
     exam.blueprint = [BlueprintRow(ref, "alpha", 2, "apply"), BlueprintRow(ref, "beta", 3)]
     draw(exam, module, random.Random(2))
     flat = exam.flat()
@@ -94,6 +94,15 @@ def test_drawn_questions_go_into_the_section_about_their_concept(module):
     exam.save()
     again = Exam.open(exam.root)
     assert [r.to_toml() for r in again.blueprint] == [r.to_toml() for r in exam.blueprint]
+
+
+def test_a_section_about_two_concepts_takes_the_questions_of_both(module):
+    exam = Exam.create(module, "Klausur", "2027-01-21", author="")
+    ref = module.pools[0]
+    exam.sections = [ExamSection("s1", "Teil A", concepts=[(ref, "alpha"), (ref, "beta")]), ExamSection("s2", "Teil B")]
+    exam.blueprint = [BlueprintRow(ref, "alpha", 2, "apply"), BlueprintRow(ref, "beta", 3)]
+    draw(exam, module, random.Random(2))
+    assert [getattr(x, "title", None) or x.id[:2] for x in exam.flat()] == ["Teil A", "al", "al", "be", "be", "be", "Teil B"]
 
 
 def test_a_test_exam_and_the_exam_share_no_question(module):
