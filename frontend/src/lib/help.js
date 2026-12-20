@@ -87,9 +87,9 @@ export const HELP = {
       intro: "Eine Vignette beschreibt eine Situation, einen Fall oder ein Szenario, auf das sich mehrere Fragen beziehen. Im Heft steht sie einmal in einem grauen Kasten direkt vor ihren Fragen.",
       points: [
         "Links stehen die Vignetten der Pools des aktuellen Moduls mit der Zahl der Fragen, die sich auf sie beziehen.",
-        "Rechts bearbeitest du Titel, Text, Abbildungen, Code und Lesezeit direkt an Ort und Stelle; jede Änderung wird sofort gespeichert.",
+        "Rechts bearbeitest du Titel, Text, Abbildungen und Code direkt an Ort und Stelle; jede Änderung wird sofort gespeichert.",
         "Eine Frage ordnest du in ihrer Kopfzeile auf der Seite Fragen einer Vignette zu, oder du legst hier mit „Neue Frage“ gleich eine dazu an.",
-        "In der Klausur stehen die Fragen einer Vignette immer zusammen und werden beim Mischen als ein Block bewegt. Ihre Lesezeit zählt einmal zur Bearbeitungszeit.",
+        "In der Klausur stehen die Fragen einer Vignette immer zusammen und werden beim Mischen als ein Block bewegt. Eine Vignette hat keine eigene Zeit: Die Zeit zum Lesen steckt in der Zeit ihrer Fragen, und die Bearbeitungszeit der Klausur ergibt sich allein aus den Fragen.",
         "Eine Vignette hat keine eigene Freigabe und keine Punkte. Eine Vignette, auf die sich noch Fragen beziehen, lässt sich nicht löschen.",
       ],
       tour: [
@@ -104,9 +104,9 @@ export const HELP = {
       intro: "A vignette describes a situation, a case or a scenario that several questions refer to. The booklet prints it once in a grey box right before its questions.",
       points: [
         "On the left are the vignettes of the current module's pools with the number of questions that refer to them.",
-        "On the right you change title, text, figures, code and reading time in place; every change is saved at once.",
+        "On the right you change title, text, figures and code in place; every change is saved at once.",
         "You give a question its vignette in the question's heading on the Questions page, or start a new question for it here with “New question”.",
-        "In an exam the questions of a vignette always stand together and move as one block when shuffled. Its reading time counts once towards the time.",
+        "In an exam the questions of a vignette always stand together and move as one block when shuffled. A vignette has no time of its own: the time for reading it is part of the time of its questions, and the exam's time comes from the questions alone.",
         "A vignette has no release and no points of its own. One that questions still refer to cannot be deleted.",
       ],
       tour: [

@@ -109,7 +109,8 @@ markwise question list <pool> --vignette <vignette> --json
 ```
 
 Eine Vignette hat keine eigene Freigabe; eine Änderung erreicht auch freigegebene Fragen. In der Klausur stehen
-ihre Fragen als Block, die Lesezeit zählt einmal. Eine Vignette, auf die Fragen verweisen, lässt sich nicht löschen;
+ihre Fragen als Block. Eine Vignette hat keine Zeit; die Zeit zum Lesen gehört in die Zeit ihrer Fragen, und
+die Bearbeitungszeit der Klausur ergibt sich allein aus den Fragen. Eine Vignette, auf die Fragen verweisen, lässt sich nicht löschen;
 `question set <pool> <kennung> vignette ""` löst die Zuordnung. In `exam.toml` ist eine Vignette ein eigenes Element (`[[vignettes]]`),
 das Markwise beim Hinzufügen einer ihrer Fragen selbst anlegt; `exam show --json` nennt sie unter `vignettes`.
 

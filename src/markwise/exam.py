@@ -523,10 +523,9 @@ class Exam:
             seconds += int(question.get("time_seconds") or 0)
             vid = str(question.get("vignette") or "")
             key = f"{entry.pool}|{vid}" if vid else None
-            if key and key not in blocks:  # a vignette is read once, before the first of its questions
+            if key and key not in blocks:  # a vignette stands once, before the first of its questions
                 if pool.has_vignette(vid):
                     vignette = pool.find_vignette(vid)
-                    seconds += vignette.time_seconds
                     if not vignette.text(self.language).strip():
                         add(ERROR, entry.id, "exam_vignette_language", f"the vignette of {entry.id} has no text in "
                             f"{self.language}", id=entry.id, vignette=vid, lang=self.language)

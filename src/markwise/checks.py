@@ -213,9 +213,6 @@ def check_vignette(v, pool: Pool) -> list[Finding]:
         add(WARNING, "vignette_title_missing", f"title missing in {', '.join(missing)}", langs=", ".join(missing))
     if missing := _texts(v.get("text"), s.languages):
         add(ERROR, "vignette_text_missing", f"text missing in {', '.join(missing)}", langs=", ".join(missing))
-    seconds = v.get("time_seconds")
-    if seconds is not None and (not isinstance(seconds, int) or isinstance(seconds, bool) or not 5 <= seconds <= 3600):
-        add(ERROR, "time_invalid", "time_seconds must be a whole number of seconds from 5 to 3600")
     for image in v.images:
         if pool.image_file(image) is None:
             add(ERROR, "image_missing", f"image '{image}' not found in images/", image=image)

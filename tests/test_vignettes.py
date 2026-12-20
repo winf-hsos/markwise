@@ -42,8 +42,8 @@ def setup(tmp_path):
     pool = module.open_pools()[0]
     v = pool.new_vignette("Paint shop", author="Examiner A", lang="en")
     editing.save_vignette(pool, v.id, {"title": {"de": "Farbengeschäft", "en": "Paint shop"},
-                                       "text": {"de": "Ein Geschäft mischt Farben.", "en": "A shop mixes paint."},
-                                       "time_seconds": 90}, author="Examiner A")
+                                       "text": {"de": "Ein Geschäft mischt Farben.", "en": "A shop mixes paint."}},
+                     author="Examiner A")
     return module, pool, v.id
 
 
@@ -78,10 +78,15 @@ def test_the_questions_of_a_vignette_stay_together_in_the_exam(setup):
     exam.add(module, pool.root, loose[1])
     exam.add(module, pool.root, second)  # moves up behind the first of its vignette
     assert [q.id for q in exam.questions] == [first, second, *loose]
-    # time: the vignette is read once
+    # time: only the questions count, their time includes reading the vignette; an old reading time is ignored
+    v = pool.find_vignette(vid)
+    v.data["time_seconds"] = 90
+    v.save(force=True)
     exam.duration = 1
     too_long = next(f for f in exam.check(module) if f.code == "exam_too_long")
-    assert int(too_long.params["minutes"]) == -(-(4 * 60 + 90) // 60)
+    assert int(too_long.params["minutes"]) == 4
+    editing.save_vignette(pool, vid, {"title": {"de": "Farbengeschäft", "en": "Paint shop"}}, author="Examiner A")
+    assert "time_seconds" not in pool.find_vignette(vid).data  # saving drops the old field
     # split by hand, the check says so
     exam.set_flat([ExamQuestion(q.pool, q.id, q.points) for q in [exam.questions[i] for i in (0, 2, 1, 3)]])
     assert any(f.code == "exam_vignette_split" for f in exam.check(module))
@@ -176,7 +181,7 @@ def test_the_command_line_looks_after_vignettes(setup, tmp_path, capsys):
         out = capsys.readouterr().out
         return code, json.loads(out) if out.strip().startswith(("{", "[")) else out
 
-    code, made = run("vignette", "new", str(pool.root), "--title", "Werkstatt", "--text", "Eine Werkstatt.", "--time", "60")
+    code, made = run("vignette", "new", str(pool.root), "--title", "Werkstatt", "--text", "Eine Werkstatt.")
     new = made["id"]
     assert code == 1 and made["questions"] == []  # the English text is still missing, an error
     assert {f["code"] for f in made["findings"]} == {"vignette_text_missing", "vignette_title_missing"}
@@ -186,8 +191,7 @@ def test_the_command_line_looks_after_vignettes(setup, tmp_path, capsys):
     assert code == 0 and changed["changed"]
     assert pool.find_vignette(new).get("text")["en"] == "A workshop.\n\nIt has **two** rooms."
     code, _ = run("vignette", "set", str(pool.root), new, "title.en", "Workshop")
-    code, _ = run("vignette", "set", str(pool.root), new, "time_seconds", "90")
-    assert pool.find_vignette(new).get("time_seconds") == 90
+    assert run("vignette", "set", str(pool.root), new, "time_seconds", "90")[0] == 2  # a vignette has no time
     assert run("vignette", "set", str(pool.root), new, "status", "released")[0] == 2
 
     code, question = run("question", "new", str(pool.root), "--concept", "colours", "--vignette", new)

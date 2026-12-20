@@ -332,8 +332,6 @@ def cmd_vignette_new(args) -> int:
     fields = {}
     if args.text:
         fields["text"] = {**plain(vignette.data.get("text") or {}), lang: args.text}
-    if args.time is not None:
-        fields["time_seconds"] = args.time
     if fields:
         editing.save_vignette(pool, vignette.id, fields)
     return _print_vignette(_vignette_answer(pool, vignette.id), "" if args.json else "created")
@@ -1105,12 +1103,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--title", help="the title in the language of --lang")
     p.add_argument("--text", help="the text in the language of --lang")
     p.add_argument("--lang", help="language of title and text (default: the pool's first language)")
-    p.add_argument("--time", type=int, help="reading time in seconds (default 120)")
     p.set_defaults(func=cmd_vignette_new)
-    p = vignette.add_parser("set", parents=[common], help="change one field, for example title.en, text.de or time_seconds")
+    p = vignette.add_parser("set", parents=[common], help="change one field, for example title.en, text.de or code.de")
     p.add_argument("pool")
     p.add_argument("id")
-    p.add_argument("field", help="dotted path: title.de, text.en, time_seconds, image, images, image_columns, code.de, code_language")
+    p.add_argument("field", help="dotted path: title.de, text.en, image, images, image_columns, code.de, code_language")
     p.add_argument("value", help="the new value; numbers and lists are understood, everything else is text")
     p.add_argument("--from-file", action="store_true", help="the value is the path of a UTF-8 file whose text is set")
     p.set_defaults(func=cmd_vignette_set)

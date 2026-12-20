@@ -123,7 +123,6 @@ the pool's `vignettes` folder, named after its identifier, and a question names 
 # vignettes/cs-vig-001.yaml
 id: cs-vig-001
 title: {de: "Der Online-Shop", en: "The online shop"}
-time_seconds: 120          # how long reading it takes; an exam counts it once, however many of its questions it asks
 created_by: Examiner A
 created_at: 2026-12-17
 text:
@@ -134,7 +133,10 @@ text:
 # image, images, image_columns, code and code_language as in a question
 ```
 
-A vignette has no points, no status and no release of its own: only its questions are released and scored, and a
+A vignette has no points, no time, no status and no release of its own. The time students need to read it belongs
+in the `time_seconds` of its questions, so that an exam's time comes from its questions alone; an older vignette
+file with a `time_seconds` of its own is read without it, and Markwise drops the field the next time it saves the
+vignette. Only its questions are released and scored, and a
 change to the vignette reaches released questions without a new release. In an exam its questions stand together
 as a block where the first of them stands; the booklet prints the vignette once, in a grey box right before them,
 with a line saying which questions it belongs to, and shuffling moves the block as one unit while keeping its order.

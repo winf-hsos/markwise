@@ -175,31 +175,25 @@
   // and, in `titles`, in each language the vignette has.
   const sceneTitle = (v) => v?.titles?.[current?.language] || v?.title || v?.id || "";
   const vignetteTitle = (e) => sceneTitle(sceneRows.get(e.scene)) || e.vignette;
-  // a vignette is read once, however many of its questions the exam asks; one without questions is not printed
-  const sceneSeconds = $derived(entries.filter((e) => e.kind === "vignette" && blocks[e.k]?.length)
-    .reduce((sum, e) => sum + (sceneRows.get(e.scene)?.time_seconds ?? 0), 0));
-  const seconds = $derived(asked.reduce((sum, e) => sum + (e.row?.time_seconds ?? 0), 0) + sceneSeconds);
+  // The time comes from the questions alone: a vignette has none, the time for reading it is part of its questions'.
+  const seconds = $derived(asked.reduce((sum, e) => sum + (e.row?.time_seconds ?? 0), 0));
   const refersTo = (numbers) => (numbers.length === 1
     ? (printWords?.vignette_one ?? "{n}").replace("{n}", numbers[0])
     : (printWords?.vignette_many ?? "{first}–{last}").replace("{first}", numbers[0]).replace("{last}", numbers.at(-1)));
   const withoutTime = $derived(asked.filter((e) => e.row && e.row.time_seconds == null).length);
   const points = $derived(asked.reduce((sum, e) => sum + Number(e.points || 0), 0));
-  // Points and time of each section, from its questions up to the next section; a vignette's reading time counts
-  // once its first question comes.
+  // Points and time of each section, from its questions up to the next section.
   const totals = $derived.by(() => sectionTotals(entries));
   function sectionTotals(list) {
     const out = {};
     let open = null;
-    let reading = 0;
     for (const e of list) {
       if (e.kind === "section") out[(open = e.k)] = { points: 0, seconds: 0, count: 0 };
-      else if (e.kind === "vignette") reading = sceneRows.get(e.scene)?.time_seconds ?? 0;
-      else if (open) {
+      else if (e.kind === "question" && open) {
         out[open].count += 1;
         out[open].points += Number(e.points || 0);
-        out[open].seconds += (e.row?.time_seconds ?? e.seconds ?? 0) + (e.sceneK ? reading : 0);
+        out[open].seconds += e.row?.time_seconds ?? e.seconds ?? 0;
       }
-      if (e.kind === "question") reading = 0;
     }
     return out;
   }
@@ -872,7 +866,7 @@
         ? { k: e.k, index, kind: "section", section: true, id: e.title, stem: e.note }
         : e.kind === "vignette"
         ? { k: e.k, index, kind: "vignette", scene: e.scene, vid: e.vignette, pool: e.pool, id: vignetteTitle(e),
-            reading: sceneRows.get(e.scene)?.time_seconds ?? 0, severity: vignetteFindings(e.vignette).some((f) => f.severity === "error") ? "error"
+            severity: vignetteFindings(e.vignette).some((f) => f.severity === "error") ? "error"
               : vignetteFindings(e.vignette).length ? "warning" : "" }
         : { k: e.k, index, kind: "question", sceneK: e.sceneK, id: e.id, type: e.row?.type, stem: plain(stemOf(e.row)),
             points: Number(e.points), seconds: e.row?.time_seconds ?? 0, timed: e.row?.time_seconds != null, severity: severity(e.id) }));
@@ -1545,7 +1539,6 @@
                     <span class="type-icon vignette-icon"><Icon name="vignette" /></span>
                     <b class="picker-vignette-title">{sceneTitle(v)}</b>
                     {#if pools.length > 1 && v.pool_name}<span class="q-concept">{v.pool_name}</span>{/if}
-                    {#if v.time_seconds}<span class="tag">{formatTime(v.time_seconds)}</span>{/if}
                   </div>
                 </div>
                 {#if at >= 0}
@@ -1631,7 +1624,6 @@
                     <span class="compact-title">{x.id}</span>
                     {#if x.severity}<i class="line-dot {x.severity}" title={t(`sev.${x.severity}`)}></i>{/if}
                     <span class="compact-stem">{x.slot ? x.stem : x.numbers?.length ? refersTo(x.numbers) : t("vig.emptyInExam")}</span>
-                    {#if outline && x.reading}<span class="compact-time">{formatTime(x.reading)}</span>{/if}
                   {:else if x.section}
                     {#if outline && !drag}<span class="fold-toggle" class:shut={x.closed} title={t(x.closed ? "exams.openSection" : "exams.closeSection")}><Icon name="chevron" /></span>{/if}
                     <span class="compact-title">{x.id || t("exams.sectionTitle")}</span>

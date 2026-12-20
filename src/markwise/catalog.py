@@ -235,7 +235,6 @@ def vignette_rows(pool: Pool, lang: str = "de", questions: list | None = None) -
             "titles": {code: str(v.get("title")[code]) for code in languages
                        if isinstance(v.get("title"), dict) and str(v.get("title").get(code) or "").strip()},
             "text": _text(text, lang, languages),
-            "time_seconds": v.get("time_seconds"),
             "questions": refs.get(vid, []),
             "errors": sum(1 for f in findings if f.severity == ERROR),
             "warnings": sum(1 for f in findings if f.severity == WARNING),

@@ -18,14 +18,16 @@ from .question import ConflictError, today
 
 # Order of the known fields when Markwise writes a new file.
 FIELD_ORDER = (
-    "id", "title", "time_seconds", "created_by", "created_at", "changed_by", "changed_at",
+    "id", "title", "created_by", "created_at", "changed_by", "changed_at",
     "text", "image", "images", "image_columns", "code", "code_language",
 )
 # Fields the editor owns; id names the file, and the authorship fields are written by Markwise itself.
-EDITABLE = ("title", "time_seconds", "text", "image", "images", "image_columns", "code", "code_language")
+EDITABLE = ("title", "text", "image", "images", "image_columns", "code", "code_language")
 # Fields that disappear from the file when the editor leaves them empty.
-OPTIONAL = ("time_seconds", "image", "images", "image_columns", "code", "code_language")
-DEFAULT_SECONDS = 120  # reading a vignette, when nobody chose otherwise
+OPTIONAL = ("image", "images", "image_columns", "code", "code_language")
+# A vignette has no time of its own: the time students need to read it is part of the time of its questions.
+# Older files may still carry `time_seconds`; Markwise ignores it and drops it the next time the vignette is saved.
+DROPPED = ("time_seconds",)
 
 
 class Vignette:
@@ -56,11 +58,6 @@ class Vignette:
     def code(self, lang: str) -> str:
         value = self.data.get("code")
         return str(value.get(lang, "") or "") if isinstance(value, dict) else str(value or "")
-
-    @property
-    def time_seconds(self) -> int:
-        value = self.data.get("time_seconds")
-        return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
     @property
     def images(self) -> list[str]:
@@ -110,7 +107,6 @@ def template(vid: str, languages: list[str], title: str = "", author: str = "", 
     data["title"] = texts()
     data["title"][lang if lang in languages else languages[0]] = title.strip()
     data["title"].fa.set_flow_style()
-    data["time_seconds"] = DEFAULT_SECONDS
     if author:
         data["created_by"] = author
         data["created_at"] = today()

@@ -245,6 +245,10 @@ def apply_vignette(data: CommentedMap, fields: dict) -> bool:
     """Merge the vignette editor's fields into the mapping; returns whether anything changed."""
     fields = _figures(fields)
     changed = False
+    for key in vignettes.DROPPED:  # fields older files carry and Markwise no longer uses
+        if key in data:
+            del data[key]
+            changed = True
     for key in vignettes.EDITABLE:
         if key not in fields:
             continue

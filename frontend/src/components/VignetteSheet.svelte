@@ -2,7 +2,6 @@
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import InlineText from "./InlineText.svelte";
-  import TimePick from "./TimePick.svelte";
   import CodeDialog from "./CodeDialog.svelte";
   import ImageDialog from "./ImageDialog.svelte";
   import { CODE_LANGUAGES, detectLanguage } from "../lib/highlight.js";
@@ -13,7 +12,7 @@
   import { setQuestionLanguage, sheet } from "../lib/sheet.svelte.js";
   import { showToast } from "../lib/state.svelte.js";
 
-  // One vignette to read and change in place, like a question: its title, text, figures, code and reading time,
+  // One vignette to read and change in place, like a question: its title, text, figures and code,
   // each saved the moment it changes, in the order the changes were made. `vignette` is what get_vignette gives and
   // follows every save. The page hears of the rest: `onchanged` once the changes pause, `ondeleted` after a
   // deletion, `onquestions` to show its questions in the question list, `onnew` to start a question for it, and
@@ -101,8 +100,6 @@
     <div class="preview-title">
       <span class="qid">{vignette.id}</span>
       <span class="tag">{t("vig.label")}</span>
-      <TimePick seconds={own.time_seconds ?? null} title={vignette.id} note={t("vig.timeNote")} align="left"
-        onchoose={(time_seconds) => save({ time_seconds })} />
     </div>
     <div class="preview-tools">
       {#if languages.length > 1}
