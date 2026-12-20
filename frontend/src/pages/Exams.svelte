@@ -153,7 +153,10 @@
     for (const e of asked) if (e.sceneK) out[e.sceneK]?.push(e.number);
     return out;
   });
-  const vignetteTitle = (e) => sceneRows.get(e.scene)?.title || e.vignette;
+  // A vignette's title in the exam's language, as the booklet prints it; the rows carry it in the interface's language
+  // and, in `titles`, in each language the vignette has.
+  const sceneTitle = (v) => v?.titles?.[current?.language] || v?.title || v?.id || "";
+  const vignetteTitle = (e) => sceneTitle(sceneRows.get(e.scene)) || e.vignette;
   // a vignette is read once, however many of its questions the exam asks; one without questions is not printed
   const sceneSeconds = $derived(entries.filter((e) => e.kind === "vignette" && blocks[e.k]?.length)
     .reduce((sum, e) => sum + (sceneRows.get(e.scene)?.time_seconds ?? 0), 0));
@@ -380,13 +383,13 @@
   function openVignettePick(event) {
     if (guard()) return;
     const free = (store.vignettes ?? []).filter((v) => !scenesInExam.has(`${v.pool}|${v.id}`))
-      .sort((a, b) => a.title.localeCompare(b.title));
+      .sort((a, b) => sceneTitle(a).localeCompare(sceneTitle(b)));
     const several = new Set(free.map((v) => v.pool)).size > 1;
     const box = event.currentTarget.getBoundingClientRect();
     rowMenu = {
       x: box.right, y: box.bottom + 4, right: true, opener: event.currentTarget,
       items: free.length
-        ? free.map((v) => ({ label: v.title, icon: "vignette", hint: several ? v.pool_name : "",
+        ? free.map((v) => ({ label: sceneTitle(v), icon: "vignette", hint: several ? v.pool_name : "",
             title: t(v.questions.length === 1 ? "vig.questions1" : "vig.questionsN", { n: v.questions.length }), onclick: () => addVignette(v) }))
         : [{ label: t((store.vignettes ?? []).length ? "vig.allInExam" : "vig.noneInModule"), disabled: true }],
     };
@@ -394,7 +397,7 @@
 
   async function giveToVignette(entry, line, list) {
     const row = rows.get(key(entry.pool, entry.id));
-    const title = sceneRows.get(line.scene)?.title || line.vid;
+    const title = sceneTitle(sceneRows.get(line.scene)) || line.vid;
     if (!(await ask({ title: t("vig.giveTitle"), action: t("vig.give"),
       message: t(row?.status === "released" ? "vig.giveMessageReleased" : "vig.giveMessage", { id: entry.id, title }) }))) return;
     if (list && !(await save({ entries: plainEntries(list) }))) return; // a question from the list comes in first
@@ -671,13 +674,13 @@
     const bound = own && entries.some((e) => e.k === own) ? own : null;
     // a new question of a vignette that is not in the exam brings it along, right in front of it
     const carry = own && !bound && pressed.kind === "add"
-      ? { vignette: row.vignette, title: sceneRows.get(`${pool}|${row.vignette}`)?.title || row.vignette_title || row.vignette } : null;
+      ? { vignette: row.vignette, title: sceneTitle(sceneRows.get(`${pool}|${row.vignette}`)) || row.vignette_title || row.vignette } : null;
     const [from, to] = entry ? span(pressed.index) : [-1, 0];
     drag = {
       kind: pressed.kind, what, index: pressed.index ?? -1, count: to - from, row: pressed.row ?? null, pool, k: entry?.k ?? "slot",
       section: what === "section", vignette: what === "vignette", own, bound, carry,
       sceneKey: what === "vignette" ? (entry ? entry.scene : `${fresh.pool}|${fresh.id}`) : null, vid: fresh?.id ?? null,
-      id: what === "section" ? entry.title : what === "vignette" ? (entry ? vignetteTitle(entry) : fresh.title) : (entry ?? row).id,
+      id: what === "section" ? entry.title : what === "vignette" ? (entry ? vignetteTitle(entry) : sceneTitle(fresh)) : (entry ?? row).id,
       type: what === "question" ? row?.type : what, stem: what === "section" ? entry.note
         : what === "vignette" ? (entry ? t(to - from - 1 === 1 ? "exams.question1" : "exams.questionsN", { n: to - from - 1 }) : t("vig.emptyInExam"))
         : stemOf(row),
@@ -1186,7 +1189,7 @@
     });
   });
   const sceneOptions = $derived([{ value: "", label: t("group.noVignette") },
-    ...(store.vignettes ?? []).map((v) => ({ value: `${v.pool}|${v.id}`, label: pools.length > 1 ? `${v.title} (${v.pool_name})` : v.title }))]);
+    ...(store.vignettes ?? []).map((v) => ({ value: `${v.pool}|${v.id}`, label: pools.length > 1 ? `${sceneTitle(v)} (${v.pool_name})` : sceneTitle(v) }))]);
   const autoScene = $derived(sceneAuto ? sceneRows.get(sceneAuto) : null);
   // Questions already in the exam can leave the list, so that it shows only what is still to choose from.
   let hideAdded = $state(false);
@@ -1465,7 +1468,7 @@
           {/if}
           {#if autoScene}
             <div class="filling-note scene-note">
-              <span><Icon name="vignette" />{t("vig.followed")}{" · "}<b>{autoScene.title}</b></span>
+              <span><Icon name="vignette" />{t("vig.followed")}{" · "}<b>{sceneTitle(autoScene)}</b></span>
               <button class="icon-btn small-icon" title={t("vig.followedEnd")} aria-label={t("vig.followedEnd")} onclick={dropVignetteFilter}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke-width="1.8" stroke-linecap="round" /></svg></button>
             </div>
@@ -1522,7 +1525,7 @@
                 <div class="entry-main">
                   <div class="q-row-head">
                     <span class="type-icon vignette-icon"><Icon name="vignette" /></span>
-                    <b class="picker-vignette-title">{v.title}</b>
+                    <b class="picker-vignette-title">{sceneTitle(v)}</b>
                     {#if pools.length > 1 && v.pool_name}<span class="q-concept">{v.pool_name}</span>{/if}
                     {#if v.time_seconds}<span class="tag">{formatTime(v.time_seconds)}</span>{/if}
                   </div>
