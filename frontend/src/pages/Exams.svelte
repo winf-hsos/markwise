@@ -271,29 +271,45 @@
   }
   const suggest = (s) => (s ? Math.max(1, Math.round((s / 60) * 2) / 2) : 1);
 
-  // A new question goes to the end of the section being filled, or else to the end of the exam.
+  // Where something new goes: to the end of the section being filled, or else to the end of the exam.
+  function newPlace() {
+    const start = filling ? entries.findIndex((e) => e.k === filling.k) : -1;
+    const next = start < 0 ? -1 : entries.findIndex((e, i) => i > start && e.kind === "section");
+    return start < 0 || next < 0 ? current.entries.length : next;
+  }
+
+  // New questions of one vignette, or of none, into a copy of the entries: those of a vignette that is in the exam
+  // go to the end of its block; for one that is not, the vignette comes along in front of them. Returns what came in.
+  function insertNew(list, rows) {
+    const row = rows[0];
+    const scene = row.vignette ? `vignette:${row.pool}|${row.vignette}` : null;
+    const made = rows.map((r) => ({ pool: r.pool, id: r.id, points: suggest(r.time_seconds) }));
+    const at = scene ? entries.findIndex((e) => e.k === scene) : -1;
+    if (at >= 0) {
+      list.splice(span(at)[1], 0, ...made);
+      return made;
+    }
+    if (scene) made.unshift({ vignette: row.vignette, pool: row.pool });
+    list.splice(newPlace(), 0, ...made);
+    return made;
+  }
+
   function add(row) {
     if (guard()) return;
     const list = [...current.entries];
-    const entry = { pool: row.pool, id: row.id, points: suggest(row.time_seconds) };
-    const start = filling ? entries.findIndex((e) => e.k === filling.k) : -1;
-    const next = start < 0 ? -1 : entries.findIndex((e, i) => i > start && e.kind === "section");
-    list.splice(start < 0 || next < 0 ? list.length : next, 0, entry);
+    const made = insertNew(list, [row]);
     current.entries = list;
-    save({ entries: plainEntries(list) });
+    save({ entries: plainEntries(list) }).then((done) => done && landed(made.at(-1)));
   }
 
   // The questions of the pools that refer to the same vignette as a row, in the order of their identifiers.
   const siblings = (row) => questions.filter((q) => q.pool === row.pool && q.vignette === row.vignette && q.status !== "retired")
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-  // Several questions at once, like `add` one by one; the core puts them behind the others of their vignette.
+  // Several questions of one vignette at once, like `add` one by one.
   function addMany(list) {
     if (guard() || !list.length) return;
     const entries2 = [...current.entries];
-    const start = filling ? entries.findIndex((e) => e.k === filling.k) : -1;
-    const next = start < 0 ? -1 : entries.findIndex((e, i) => i > start && e.kind === "section");
-    entries2.splice(start < 0 || next < 0 ? entries2.length : next, 0,
-      ...list.map((row) => ({ pool: row.pool, id: row.id, points: suggest(row.time_seconds) })));
+    insertNew(entries2, list);
     current.entries = entries2;
     save({ entries: plainEntries(entries2) });
     showToast(t("vig.added", { n: list.length }));
@@ -350,10 +366,8 @@
   function addVignette(v) {
     if (guard()) return;
     const list = [...current.entries];
-    const start = filling ? entries.findIndex((e) => e.k === filling.k) : -1;
-    const next = start < 0 ? -1 : entries.findIndex((e, i) => i > start && e.kind === "section");
     const entry = { vignette: v.id, pool: v.pool };
-    list.splice(start < 0 || next < 0 ? list.length : next, 0, entry);
+    list.splice(newPlace(), 0, entry);
     current.entries = list;
     save({ entries: plainEntries(list) }).then((done) => done && landed(entry));
   }
@@ -539,6 +553,24 @@
     press(event, index >= 0 ? { kind: "move", index, pick } : { kind: "add", row, pick });
   }
 
+  // A vignette in the list on the left is dragged like a question: into the exam, or, if it is there already, with its
+  // block to another place. Let go without moving, it shows its questions on the left and itself in the exam.
+  function pressScene(event, v, k) {
+    if (event.button !== 0 || event.target.closest("button, input, a")) return;
+    event.preventDefault();
+    const index = entries.findIndex((e) => e.k === `vignette:${k}`);
+    if (locked) {
+      showScene(k);
+      return;
+    }
+    press(event, index >= 0 ? { kind: "move", index, scenePick: k } : { kind: "add", vignette: v, scenePick: k });
+  }
+
+  function showScene(k) {
+    followVignette(k);
+    if (entries.some((e) => e.k === `vignette:${k}`)) markLanded(`vignette:${k}`);
+  }
+
   // --- the chosen question: framed on both sides, its answers shown -------------------------------------
   //
   // A click on a question in the exam finds it in the list on the left, a click on a row of the list finds it in
@@ -625,18 +657,25 @@
 
   function begin(event) {
     const entry = pressed.kind === "move" ? entries[pressed.index] : null;
-    const what = entry?.kind ?? "question";
+    const fresh = pressed.vignette ?? null; // a vignette from the list on the left
+    const what = entry?.kind ?? (fresh ? "vignette" : "question");
     const row = entry ? entry.row : pressed.row;
-    const pool = (entry ?? row).pool;
+    const pool = (entry ?? row ?? fresh).pool;
     // a question of a vignette that is in the exam stays in its block; one of another vignette cannot be given to one
     const own = what === "question" && row?.vignette ? `vignette:${pool}|${row.vignette}` : null;
+    const bound = own && entries.some((e) => e.k === own) ? own : null;
+    // a new question of a vignette that is not in the exam brings it along, right in front of it
+    const carry = own && !bound && pressed.kind === "add"
+      ? { vignette: row.vignette, title: sceneRows.get(`${pool}|${row.vignette}`)?.title || row.vignette_title || row.vignette } : null;
     const [from, to] = entry ? span(pressed.index) : [-1, 0];
     drag = {
-      kind: pressed.kind, what, index: pressed.index ?? -1, count: to - from, row: pressed.row ?? null, pool, k: entry?.k,
-      section: what === "section", vignette: what === "vignette", own, bound: own && entries.some((e) => e.k === own) ? own : null,
-      id: what === "section" ? entry.title : what === "vignette" ? vignetteTitle(entry) : (entry ?? row).id,
+      kind: pressed.kind, what, index: pressed.index ?? -1, count: to - from, row: pressed.row ?? null, pool, k: entry?.k ?? "slot",
+      section: what === "section", vignette: what === "vignette", own, bound, carry,
+      sceneKey: what === "vignette" ? (entry ? entry.scene : `${fresh.pool}|${fresh.id}`) : null, vid: fresh?.id ?? null,
+      id: what === "section" ? entry.title : what === "vignette" ? (entry ? vignetteTitle(entry) : fresh.title) : (entry ?? row).id,
       type: what === "question" ? row?.type : what, stem: what === "section" ? entry.note
-        : what === "vignette" ? t(to - from - 1 === 1 ? "exams.question1" : "exams.questionsN", { n: to - from - 1 }) : stemOf(row),
+        : what === "vignette" ? (entry ? t(to - from - 1 === 1 ? "exams.question1" : "exams.questionsN", { n: to - from - 1 }) : t("vig.emptyInExam"))
+        : stemOf(row),
       seconds: row?.time_seconds ?? 0, points: entry ? Number(entry.points ?? 0) : suggest(row?.time_seconds),
       x: event.clientX, y: event.clientY, target: pressed.kind === "move" ? pressed.index : null, onto: null,
       scene: entry?.sceneK ?? null, ready: false,
@@ -745,15 +784,19 @@
     const done = drag;
     const clicked = !done && pressed?.line; // a line of the outline pressed and let go without moving
     const picked = !done && pressed?.pick; // a row of the list pressed and let go without moving
+    const scenePicked = !done && pressed?.scenePick; // the same for a vignette
     drag = null;
     release();
     if (clicked) openLine(clicked);
     if (picked) choose(picked, "picker");
+    if (scenePicked) showScene(scenePicked);
     if (!done || done.target == null) return;
     const list = [...current.entries];
     anchor = 0;
     const moved = done.kind === "move" ? list.splice(done.index, done.count)
-      : [{ pool: done.row.pool, id: done.row.id, points: done.points }];
+      : done.what === "vignette" ? [{ vignette: done.vid, pool: done.pool }]
+      : [...(done.carry ? [{ vignette: done.carry.vignette, pool: done.pool }] : []),
+         { pool: done.row.pool, id: done.row.id, points: done.points }];
     list.splice(done.target, 0, ...moved);
     const line = done.onto?.startsWith("vignette:") ? entries.find((e) => e.k === done.onto) : null;
     if (line && done.what === "question") {
@@ -764,7 +807,7 @@
       current.entries = list;
       save({ entries: plainEntries(list) });
     }
-    landed(moved[0]);
+    landed(done.kind === "add" ? moved.at(-1) : moved[0]);
   }
 
   function onDragKey(event) {
@@ -808,8 +851,9 @@
         : { k: e.k, index, kind: "question", sceneK: e.sceneK, id: e.id, type: e.row?.type, stem: plain(stemOf(e.row)),
             points: Number(e.points), seconds: e.row?.time_seconds ?? 0, timed: e.row?.time_seconds != null, severity: severity(e.id) }));
     if (drag && drag.target != null) {
-      list.splice(drag.target, 0, drag.what === "question"
-        ? { k: "slot", slot: true, kind: "question", sceneK: drag.scene, id: drag.id, type: drag.type, stem: drag.stem,
+      list.splice(drag.target, 0, ...(drag.carry ? [{ k: "slot-scene", slot: true, kind: "vignette", id: drag.carry.title, stem: t("vig.comesAlong") }] : []),
+        drag.what === "question"
+        ? { k: "slot", slot: true, kind: "question", sceneK: drag.carry ? "slot-scene" : drag.scene, id: drag.id, type: drag.type, stem: drag.stem,
             points: drag.points, seconds: drag.seconds }
         : { k: drag.k, slot: true, kind: drag.what, section: drag.section, id: drag.id, stem: drag.stem });
     }
@@ -1171,12 +1215,33 @@
     new Set(questions.map((q) => q.pool)).size).filter((k) => k !== "vignette" || store.vignettes?.length));
   const pickerGroups = $derived(groupRows(pickable, pickerGroupBy, t));
   const pickerGroupKey = (g) => `${pickerGroupBy}:${g.key}`;
+  // Within a group, the questions of a vignette follow the vignette, slightly indented, from where the first of them
+  // stands; the vignette is a row of its own that is dragged or added like a question.
+  function withScenes(rows, group) {
+    const out = [];
+    const done = new Set();
+    for (const q of rows) {
+      if (!q.vignette) {
+        out.push({ q });
+        continue;
+      }
+      const k = `${q.pool}|${q.vignette}`;
+      if (done.has(k)) continue;
+      done.add(k);
+      const members = rows.filter((r) => r.vignette && `${r.pool}|${r.vignette}` === k);
+      const scene = sceneRows.get(k);
+      out.push({ k, key: `scene ${group} ${k}`, known: Boolean(scene), count: members.length,
+        scene: scene ?? { id: q.vignette, pool: q.pool, title: q.vignette_title || q.vignette } },
+        ...members.map((r) => ({ q: r, inner: true })));
+    }
+    return out;
+  }
   const pickerEntries = $derived(pickerGroups
     ? pickerGroups.flatMap((g) => {
       const shut = pickerShut.includes(pickerGroupKey(g));
-      return [{ head: true, k: pickerGroupKey(g), label: g.label, count: g.rows.length, shut }, ...(shut ? [] : g.rows.map((q) => ({ q })))];
+      return [{ head: true, k: pickerGroupKey(g), label: g.label, count: g.rows.length, shut }, ...(shut ? [] : withScenes(g.rows, pickerGroupKey(g)))];
     })
-    : pickable.map((q) => ({ q })));
+    : withScenes(pickable, ""));
   const pickerAllShut = $derived(Boolean(pickerGroups?.length) && pickerGroups.every((g) => pickerShut.includes(pickerGroupKey(g))));
   function keepPickerShut(list) {
     pickerShut = list;
@@ -1441,15 +1506,34 @@
             </div>
           </div>
           <div class="picker-list">
-            {#each pickerEntries as entry (entry.head ? `group ${entry.k}` : entry.q.pool + entry.q.id)}
+            {#each pickerEntries as entry (entry.head ? `group ${entry.k}` : entry.scene ? entry.key : entry.q.pool + entry.q.id)}
               {#if entry.head}
                 <GroupHead label={entry.label} count={entry.count} shut={entry.shut} ontoggle={() => togglePickerGroup(entry.k)} />
+              {:else if entry.scene}
+              {@const v = entry.scene}
+              {@const at = entries.findIndex((e) => e.k === `vignette:${entry.k}`)}
+              <div class="picker-row picker-vignette" class:added={at >= 0} class:held={drag?.what === "vignette" && drag.sceneKey === entry.k}
+                class:followed={sceneAuto === entry.k} title={at >= 0 ? t("vig.pickInExam") : t("vig.pickDrag")} onpointerdown={(e) => pressScene(e, v, entry.k)}>
+                <div class="entry-main">
+                  <div class="q-row-head">
+                    <span class="type-icon vignette-icon"><Icon name="vignette" /></span>
+                    <b class="picker-vignette-title">{v.title}</b>
+                    {#if pools.length > 1 && v.pool_name}<span class="q-concept">{v.pool_name}</span>{/if}
+                    {#if v.time_seconds}<span class="tag">{formatTime(v.time_seconds)}</span>{/if}
+                  </div>
+                </div>
+                {#if at >= 0}
+                  <button class="icon-btn small-icon picker-take" title={t("vig.pickRemove")} aria-label={t("vig.pickRemove")} disabled={locked} onclick={() => removeAt(at)}><Icon name="remove" /></button>
+                {:else}
+                  <button class="icon-btn small-icon picker-add" title={t("vig.pickAdd")} aria-label={t("vig.pickAdd")} disabled={locked || !entry.known} onclick={() => addVignette(v)}><Icon name="plus" /></button>
+                {/if}
+              </div>
               {:else}
               {@const q = entry.q}
               {@const added = inExam.has(key(q.pool, q.id))}
               {@const rowKey = key(q.pool, q.id)}
               {@const shown = chosenKey === rowKey ? rendered[rowKey] : null}
-              <div class="picker-row" class:added class:chosen={chosenKey === rowKey} data-key={rowKey} class:held={drag && drag.pool === q.pool && drag.id === q.id}
+              <div class="picker-row" class:added class:in-scene={entry.inner} class:chosen={chosenKey === rowKey} data-key={rowKey} class:held={drag && drag.pool === q.pool && drag.id === q.id}
                 title={added ? t("exams.inExam") : t("exams.dragRow")} onpointerdown={(e) => pressRow(e, q)}
                 oncontextmenu={(e) => openRowMenu(e, q.pool, q.id)}>
                 <div class="entry-main">
@@ -1460,7 +1544,6 @@
                     {#if q.errors}<span class="tag red"><i class="dot"></i>{q.errors} {t("sev.error")}</span>{/if}
                     {#if q.status === "draft"}<span class="tag warn" title={t("exams.draftHint")}>{t("status.draft")}</span>{/if}
                     {#if q.time_seconds}<span class="tag">{formatTime(q.time_seconds)}</span>{/if}
-                    {#if q.vignette && pickerGroupBy !== "vignette"}<span class="vignette-mark" title={t("vig.ofQuestion", { title: q.vignette_title })}><Icon name="vignette" /></span>{/if}
                     {#if untranslated(q)}<span class="tag warn" title={t("exams.noLangHint")}>{t("exams.noLang", { lang: current.language.toUpperCase() })}</span>{/if}
                   </div>
                   {#if shown && !shown.missing}
@@ -1664,6 +1747,7 @@
     </div>
     {#if drag}
       <div class="drag-ghost" class:nowhere={drag.target == null} style:left="{drag.x + 14}px" style:top="{drag.y - 16}px">
+        {#if drag.carry}<span class="ghost-scene" title={t("vig.comesAlong")}><Icon name="vignette" />{drag.carry.title}</span>{/if}
         <span class="type-icon"><Icon name={drag.vignette ? "vignette" : TYPE_ICONS[drag.type] ?? "questions"} /></span>
         <span class="qid">{drag.id}</span>
         <span class="compact-stem">{drag.stem}</span>

@@ -969,6 +969,10 @@ button.heritage:hover { text-decoration: underline; }
 .picker-add { color: var(--green-strong); }
 .picker-row { cursor: grab; touch-action: none; }
 .picker-row.held { outline: 1.5px dashed var(--accent); outline-offset: -3px; }
+.picker-row.in-scene { padding-left: 36px; }
+.picker-vignette { border-left: 3px solid var(--ink-faint, #9aa3ad); padding-left: 15px; }
+.picker-vignette.followed { border-left-color: var(--accent); }
+.picker-vignette-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* dragging questions into place */
 body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
@@ -989,6 +993,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .drag-ghost { position: fixed; z-index: 100; pointer-events: none; display: flex; align-items: center; gap: 8px; max-width: 360px;
   padding: 7px 12px; background: var(--paper); border: 1px solid var(--accent); border-radius: 6px; font-size: 13px;
   box-shadow: 0 10px 28px -10px rgba(23, 32, 43, 0.35); transform: rotate(-1.5deg); }
+.drag-ghost { flex-wrap: wrap; }
+.ghost-scene { flex-basis: 100%; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.ghost-scene svg { width: 14px; height: 14px; stroke: currentColor; fill: none; }
 .drag-ghost.nowhere { border-color: var(--line); opacity: 0.75; }
 .exam-entry.landed { box-shadow: 0 0 0 3px var(--accent); transition: box-shadow 0.4s; }
 .exam-entries.compact.held { padding-bottom: 60vh; } /* room to scroll the grabbed line under the pointer */
