@@ -2,6 +2,7 @@
   import { onDestroy, tick } from "svelte";
   import ExamResults from "./ExamResults.svelte";
   import Icon from "./Icon.svelte";
+  import InlineText from "./InlineText.svelte";
   import { afterUndo } from "../lib/undo.svelte.js";
   import { call } from "../lib/api.js";
   import { errorText, t, tn } from "../lib/i18n.svelte.js";
@@ -38,6 +39,9 @@
 
   const cases = $derived((summary?.cases ?? []).filter((c) => showDecided || !c.decided));
   const current = $derived(cases[Math.min(index, cases.length - 1)] ?? null);
+  // the question of a free-text or labelling case, to mark the answer on the screen
+  const asked = $derived(current?.exam_question ? summary?.questions?.[current.exam_question] ?? null : null);
+  const term = $derived(current?.kind === "label" ? asked?.labels.find((l) => l.id === current.option)?.answer ?? "" : "");
   const bookletCount = $derived((summary?.booklets.length ?? 0) + (summary?.unread.length ?? 0));
 
   $effect(() => {
@@ -240,13 +244,29 @@
           </div>
           <h3>{caseTitle(current)}</h3>
           <p class="hint">{caseWhy(current)}</p>
+          {#if asked && (current.kind === "points" || current.kind === "label")}
+            <div class="case-question">
+              {#if asked.scene}
+                <details><summary>{t("scans.scene", { title: asked.scene.title })}</summary><InlineText value={asked.scene.text} /></details>
+              {/if}
+              <InlineText value={asked.stem} />
+              {#if asked.code}<InlineText value={asked.code} code />{/if}
+              {#if current.kind === "points" && asked.expected}
+                <div class="case-expected"><strong>{t("scans.expected")}</strong><InlineText value={asked.expected} /></div>
+              {:else if term}
+                <div class="case-expected"><strong>{t("scans.expectedTerm", { marker: current.option })}</strong><InlineText value={term} /></div>
+              {/if}
+              {#if asked.notes}<div class="case-expected"><strong>{t("scans.notes")}</strong><InlineText value={asked.notes} /></div>{/if}
+            </div>
+          {/if}
           <!-- a free-text answer shows its whole answer area, begun on the page before if it did -->
           <div class="case-crop" class:area={current.kind === "points"}>
             {#if current.crop_before && crops[current.crop_before]}
               <img src={crops[current.crop_before]} alt={caseTitle(current)} />
             {/if}
             {#if current.crop && crops[current.crop]}<img src={crops[current.crop]} alt={caseTitle(current)} />
-            {:else if current.crop}<div class="spinner"></div>{/if}
+            {:else if current.crop}<div class="spinner"></div>
+            {:else}<p class="hint">{t("scans.noCrop")}</p>{/if}
           </div>
           {#if current.kind === "box"}
             <div class="case-actions">

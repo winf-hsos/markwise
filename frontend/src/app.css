@@ -1165,6 +1165,11 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .case-head .spacer { flex: 1; }
 .case-head .flip svg { transform: rotate(180deg); }
 .case-count { font-size: 13px; color: var(--muted); min-width: 90px; text-align: center; }
+.case-question { margin: 0 0 12px; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--surface); border-radius: 0 var(--radius-m) var(--radius-m) 0; max-height: 32vh; overflow-y: auto; }
+.case-question details { margin-bottom: 8px; color: var(--muted); }
+.case-question details summary { cursor: pointer; }
+.case-expected { margin-top: 8px; }
+.case-expected strong { display: block; font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 2px; }
 .case-crop { min-height: 120px; display: flex; align-items: flex-start; }
 .case-crop img { max-width: 100%; max-height: 40vh; border: 1px solid var(--line); border-radius: var(--radius-m); background: #fff; }
 .case-crop.area { flex-direction: column; gap: 6px; max-height: 62vh; overflow-y: auto; }

@@ -345,3 +345,20 @@ def test_a_missing_student_number_shows_the_name_line_too(exam, tmp_path):
     width, _ = _crop_size(exam, case["crop"])
     grid = (booklet.PARAMS.student_digits - 1) * booklet.PARAMS.student_col_pitch + booklet.PARAMS.box_size
     assert width > grid + 80  # the grid and, right of it, the name line to its end
+
+
+def test_a_strip_with_only_the_half_point_is_a_case_with_its_crop_and_question(exam, tmp_path):
+    """Only "½" ticked is not a clear mark, and the case shows the answer and the question to mark it by."""
+    def mark(img, layout, box, info, page):
+        if box.kind == "points":
+            if box.option == "h":
+                tick(img, layout, box)
+        else:
+            a_everywhere(img, layout, box, info, page)
+
+    images, _ = filled_in(exam, mark, booklets=1)
+    result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    case = next(c for c in result["cases"] if c["kind"] == "points")
+    assert case["crop"] and (scans.folder_of(exam) / case["crop"]).exists()
+    asked = result["questions"][case["exam_question"]]
+    assert asked["type"] == "free_text" and asked["stem"].startswith("Mix") and asked["expected"] == "Yellow."

@@ -198,7 +198,9 @@ def _page_record(result: PageResult, source: str, booklet_info: dict | None, cro
     for (kind, number), specs in groups.items():
         readings_ = [found[s.id] for s in specs if s.id in found]
         doubtful = [b for b in readings_ if b.state == DOUBTFUL]
-        strip_unclear = kind == "points" and sum(b.state == TICKED for b in readings_) != 1
+        # as `summary` judges a strip: exactly one of the whole points ticked, the half point aside; a strip with
+        # only "½" ticked is a case too and needs its crop (booklet 020 of the AAI mock exam, 2026-12-21)
+        strip_unclear = kind == "points" and sum(b.state == TICKED and b.option != "h" for b in readings_) != 1
         if not doubtful and not strip_unclear:
             continue
         name = f"{stem}-{'q' if kind == 'answer' else 'p'}{number}.png"
@@ -541,7 +543,22 @@ def summary(exam: Exam) -> dict:
         "problems": problems,
         "unread": unread,
         "pages": len(data["pages"]),
+        "questions": _marked_by_hand(exam) if any(c.kind in ("points", "label") for c in cases) else {},
     }
+
+
+def _marked_by_hand(exam: Exam) -> dict[int, dict]:
+    """The free-text and labelling questions by their place in the exam, in the exam's language, as the doubtful
+    cases show them: whoever marks an answer on the screen needs the question and what is expected (Nicolas,
+    2026-12-21)."""
+    try:
+        items = items_of(exam, Module.around(exam.root), strict=False)
+    except Exception:  # noqa: BLE001 - without the pools the cases still show their crops
+        return {}
+    return {n: {"type": i.type, "points": i.points, "stem": i.stem, "code": i.code, "expected": i.expected,
+                "notes": i.marking_notes, "labels": [{"id": lb["id"], "answer": lb.get("answer", "")} for lb in i.labels],
+                "scene": {"title": i.vignette.title, "text": i.vignette.text} if i.vignette else None}
+            for n, i in enumerate(items, 1) if i.type in ("free_text", "labels")}
 
 
 # --- decisions ---------------------------------------------------------------------------------
