@@ -1337,7 +1337,6 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .bv-box.hidden { opacity: 0; pointer-events: none; }
 .bv-box.s-ticked { border-color: #009ee3; background: rgba(0, 158, 227, 0.22); }
 .bv-box.k-points.s-ticked, .bv-box.k-label.s-ticked { border-color: #12805c; background: rgba(18, 128, 92, 0.22); }
-.bv-box.k-student.s-ticked { border-color: #6b7280; background: rgba(107, 114, 128, 0.18); }
 .bv-box.s-open, .bv-box.s-doubtful { border: 2px dashed #e0a100; background: rgba(255, 196, 0, 0.18); }
 .bv-box.c-student_mark, .bv-box.c-examiner_unclear, .bv-box.c-examiner_missing { outline: 2px solid #e07a00; outline-offset: 2px; }
 .bv-box.c-checked { outline: 2.5px solid #b42318; outline-offset: 2px; }
