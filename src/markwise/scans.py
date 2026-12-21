@@ -153,6 +153,7 @@ _ORIGIN = PARAMS.mark_centres_page[0]
 BODY_LEFT, BODY_RIGHT = 22 - _ORIGIN[0], PARAMS.page_width - 22 - _ORIGIN[0]
 BODY_TOP, BODY_BOTTOM = SCAN_TOP - _ORIGIN[1], PARAMS.page_height - SCAN_BOTTOM - _ORIGIN[1]
 STRIP_ABOVE = 7.5
+NAME_RIGHT = 160 - _ORIGIN[0]  # the right end of the name line on a booklet's first page
 
 
 def _area_top(strip_specs, lines: int) -> float:
@@ -236,10 +237,13 @@ def _page_record(result: PageResult, source: str, booklet_info: dict | None, cro
         _crop(result.image, _box_bounds(specs), marks, crops / name, pad=(178, 4.5, 4, 3))  # with the line to the left
         record["crops"][f"label:{number}:{lid}"] = f"{CROPS}/{name}"
     student = [s for s in layout_boxes if s.kind == "student"]
-    if student and not booklet_info.get("personal") and (result.student_number is None or "?" in result.student_number):
+    if student and not booklet_info.get("personal") and (not result.student_number or "?" in result.student_number):
         name = f"{stem}-student.png"
         marks = [(found[s.id].x, found[s.id].y, s.size) for s in student if found[s.id].state == DOUBTFUL]
-        _crop(result.image, _box_bounds(student), marks, crops / name, pad=(12, 22, 8, 4))  # with the written digits
+        # with the written digits above the grid and the name line to its right, which tells whose booklet it is
+        # when the number is missing (Nicolas, 2026-12-21)
+        x0, y0, x1, y1 = _box_bounds(student)
+        _crop(result.image, (x0, y0, max(x1, NAME_RIGHT), y1), marks, crops / name, pad=(12, 22, 6, 4))
         record["crops"]["student"] = f"{CROPS}/{name}"
     return record
 

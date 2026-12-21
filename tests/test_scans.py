@@ -327,3 +327,21 @@ def test_an_answer_begun_on_the_page_before_shows_its_first_lines_too(exam, tmp_
     _, before = _crop_size(exam, case["crop_before"])
     _, after = _crop_size(exam, case["crop"])
     assert before > 2 * 8 and after > 2 * 8 and before + after > 40 * 8  # all forty lines, on two pages
+
+
+def test_a_missing_student_number_shows_the_name_line_too(exam, tmp_path):
+    """Nicolas, 2026-12-21: when the grid is empty or unclear, the written name tells whose booklet it is."""
+    def mark(img, layout, box, info, page):
+        if box.kind != "student":
+            a_everywhere(img, layout, box, info, page)
+
+    images, _ = filled_in(exam, mark, booklets=1)
+    # an invented name on the name line of the cover, right of the grid
+    cv2.putText(images[0], "Erika Beispiel", (int(100 * DPI / 25.4), int(34 * DPI / 25.4)),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.2, 0, 3)
+    result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    case = next(c for c in result["cases"] if c["kind"] == "student")
+    assert case["reading"] in ("", None)
+    width, _ = _crop_size(exam, case["crop"])
+    grid = (booklet.PARAMS.student_digits - 1) * booklet.PARAMS.student_col_pitch + booklet.PARAMS.box_size
+    assert width > grid + 80  # the grid and, right of it, the name line to its end
