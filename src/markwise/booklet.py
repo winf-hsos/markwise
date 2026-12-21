@@ -725,8 +725,9 @@ def _scanned_page_setup(exam_code: str, words: dict, title: str) -> str:
         f"[#text(size: 11pt, weight: \"bold\", {_s(title)})#h(1fr)#text(size: 8.5pt, fill: luma(30%), "
         f"{_s(exam_code + ' · ' + words['booklet'] + ' ')} + info.number + group + {_s(' · ' + words['page'] + ' ')} "
         "+ str(pb))]))\n"
+        # the footer names exam and fold, never the tool that printed it (Nicolas, 2026-12-21)
         f"  place(top + left, dx: 22mm, dy: {p.code_top - 0.5}mm, box(width: {code_left - 26}mm, height: 4mm, "
-        f"align(left + horizon, text(size: 7pt, fill: luma(40%), {_s('Markwise · ' + exam_code + ' · ' + words['fold'])}))))\n"
+        f"align(left + horizon, text(size: 7pt, fill: luma(40%), {_s(exam_code + ' · ' + words['fold'])}))))\n"
         f"  if pb == 1 and info.name != none {{ {person}; {person_note} }}\n"
         f"  else if pb == 1 {{ {'; '.join(grid)} }}\n"
         "})\n"

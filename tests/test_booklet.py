@@ -107,6 +107,19 @@ def test_the_answer_sheet_reads_back_and_replaces_the_last_print(exam):
     assert "Yellow." in key and "Mock Exam" in key
 
 
+def test_nothing_printed_names_the_tool(exam):
+    """The papers name the exam, never the program that printed them (Nicolas, 2026-12-21)."""
+    for answers in ("inline", "sheet"):
+        exam.answers = answers
+        exam.save()
+        printed = booklet.print_exam(exam, booklets=2)
+        for path in printed.folder.glob("*.pdf"):
+            with pymupdf.open(path) as pdf:  # closed, so that the next print may replace the file
+                text = " ".join(page.get_text() for page in pdf) + " ".join(str(v) for v in pdf.metadata.values())
+            assert "markwise" not in text.lower(), path.name
+            assert b"markwise" not in path.read_bytes().lower(), path.name
+
+
 def test_question_text_cannot_break_the_typesetting(tmp_path):
     text = ("A `#raw` value, *stress*, **bold**, [brackets], 5 $ or \\$x\\$, <label>, a # hash and a\nwrapped line."
             "\n\n- one\n- two")

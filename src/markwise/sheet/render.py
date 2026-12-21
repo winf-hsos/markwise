@@ -45,7 +45,7 @@ class SheetPage:
     variant: int = 0
     page: int = 1
     booklet: str = "001"
-    title: str = "Markwise · Antwortbogen"
+    title: str = "Antwortbogen"
 
     @property
     def cells(self) -> list[int]:
@@ -134,7 +134,7 @@ def _page_source(layout: Layout, page: SheetPage) -> str:
         out.append(_label(lefts[col], y, p.label_width - 2, p.box_size, str(q), "right + horizon", 9))
 
     # Footer between the bottom marks, left of the page code.
-    footer = f"Markwise · {page.exam} · Bogen {page.booklet} · Seite {page.page} · bitte nicht knicken"
+    footer = f"{page.exam} · Bogen {page.booklet} · Seite {page.page} · bitte nicht knicken"
     out.append(_label(22, p.code_top - 0.5, 90, 4, footer, "left + horizon", 7))
     return "".join(out)
 
