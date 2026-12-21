@@ -98,7 +98,7 @@
       <section>
         <div class="results-head">
           <h3 class="pane-title">{t("results.grades")}</h3>
-          <button class="btn btn-small primary" disabled={busy || !result.participants} onclick={write}><Icon name="download" />{t("results.write")}</button>
+          <button class="btn btn-small primary" data-tour="results-write" disabled={busy || !result.participants} onclick={write}><Icon name="download" />{t("results.write")}</button>
         </div>
         <table class="results-table">
           <thead><tr><th>{t("scans.booklet")}</th><th>{t("scans.who")}</th><th class="n">{t("results.points")}</th><th class="n">%</th><th class="n">{t("results.grade")}</th><th></th></tr></thead>

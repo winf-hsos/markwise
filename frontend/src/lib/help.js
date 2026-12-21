@@ -229,8 +229,7 @@ export const HELP = {
         "Mit der Teilnehmendenliste aus dem Prüfungssystem bekommt jede Person ein Heft mit Name und Matrikelnummer, dazu kommen Reserveexemplare ohne Namen. Liest du später einen neueren Export ein, behalten alle ihre Heftnummer. Im Druckdialog lassen sich trotz Liste anonyme Hefte wählen; dann sucht Markwise beim Einlesen die angekreuzte Matrikelnummer in der Liste und legt Nummern, die dort fehlen oder doppelt vorkommen, als Zweifelsfall vor. Kürzere Matrikelnummern beginnen im Raster links, die Spalten rechts bleiben leer.",
         "„Einfrieren“ kopiert die freigegebenen Fragen, wie sie jetzt sind, in den Klausurordner; danach stehen Fragen, Punkte, Prüfende und Mischung fest, wie es § 5 Abs. 3 AT verlangt, und Änderungen in den Pools berühren die Klausur nicht mehr.",
         "„Drucken“ setzt die Hefte als PDF in den Klausurordner, mit Eckmarken und einem Seitencode in der Fußzeile zum Einlesen der Scans. Mit „Jedes Heft zusätzlich als eigene PDF“ liegt jedes Heft außerdem als eigene Datei im Unterordner „Einzelne Hefte“; als einzelne Aufträge gedruckt, heftet der Drucker jedes Heft für sich.",
-        "„Scans“ liest die ausgefüllten Hefte als PDF vom Kopierer ein, in beliebiger Reihenfolge und in mehreren Stapeln. Jede Seite findet über ihren Seitencode ihr Heft, Seiten aus älteren Drucken über ihren QR-Code; was nicht eindeutig ist, etwa ein ausgefülltes Kästchen, eine unklare Matrikelnummer oder eine Punkteleiste ohne Kreuz, kommt als Zweifelsfall mit Bildausschnitt, den du mit der Tastatur entscheidest; bei einer Freitextantwort zeigt er die ganze Antwort, sodass du sie am Bildschirm bewerten kannst. Seiten ohne Heft, doppelte und fehlende Seiten stehen rechts als Hinweise.",
-        "„Ergebnisse“ in den Scans rechnet nach § 5 Abs. 3 AT: Bestehensgrenze 60 % der Punkte oder 80 % des Durchschnitts, je nachdem, was niedriger ist, und die Noten aus dem Anteil der Punkte über der Grenze. Solange Zweifelsfälle offen sind oder Seiten fehlen, ist das Ergebnis als vorläufig markiert. Die Aufgabenanalyse zeigt auffällige Fragen; eine gestrichene zählt für niemanden, und wer dadurch schlechter würde, behält die Note ohne Streichung. „Ergebnisliste“ schreibt eine Excel-Datei in den Klausurordner, in der Sprache der Oberfläche: Noten je Heft, Punkte je Frage, Aufgabenanalyse und einen Überblick mit Notenverteilung.",
+        "„Scans“ führt nach dem Druck zur Seite Scans, wo du die ausgefüllten Hefte einliest; die Noten stehen danach unter Ergebnisse. Beide Seiten arbeiten mit der Klausur, die hier geöffnet ist.",
       ],
       tour: [
         { target: "exams-new", title: "Neue Klausur", text: "Fragt nach Titel, Datum, Sprache und ob die Antworten auf einen eigenen Bogen oder unter die Fragen kommen." },
@@ -248,7 +247,7 @@ export const HELP = {
         { target: "exam-vignette", title: "Vignetten", text: "Nimmt eine Vignette in die Klausur; Fragen, die man auf sie zieht, gehören danach zu ihr, und sie wandert mit ihnen als Block." },
         { target: "exam-view", title: "Fragen oder Gliederung", text: "Die Gliederung zeigt eine Zeile je Frage, gut zum Ordnen der ganzen Klausur. Der Pfeil daneben blendet die Antworten aus." },
         { target: "exam-freeze", title: "Einfrieren", text: "Kopiert die Fragen in den Klausurordner, damit die Klausur feststeht. „Auftauen“ nimmt das zurück, solange sie nicht geschrieben ist." },
-        { target: "exam-scans", title: "Scans", text: "Nach der Klausur: die gescannten Hefte einlesen und die Zweifelsfälle entscheiden. Geht erst, wenn die Klausur gedruckt ist." },
+        { target: "exam-scans", title: "Scans", text: "Nach der Klausur: führt zur Seite Scans, um die gescannten Hefte einzulesen. Geht erst, wenn die Klausur gedruckt ist." },
         { target: "exam-preview", title: "Vorschau", text: "Öffnet ein Musterheft im Browser, ohne Namen und ungemischt. Neu laden setzt es mit dem aktuellen Stand neu; der Knopf dort wird blau, sobald sich die Klausur geändert hat. Der Lösungsschlüssel ist einen Klick entfernt." },
         { target: "exam-print", title: "Drucken", text: "Setzt Klausurheft, Antwortbogen und Lösungsschlüssel als PDF in den Klausurordner." },
       ],
@@ -267,8 +266,7 @@ export const HELP = {
         "With the participant list from the examination system every person gets a booklet with name and student number, followed by spare booklets without a name. If you read a newer export later, everyone keeps their booklet number. The print dialog can make anonymous booklets despite the list; Markwise then looks the ticked student number up in the list when reading the scans and shows numbers missing there or carried twice as doubtful cases. Shorter student numbers start at the left of the grid, and the columns on the right stay empty.",
         "“Freeze” copies the released questions as they are now into the exam folder; from then on questions, points, examiners and shuffling are fixed, as § 5 (3) of the general examination regulations requires, and changes in the pools no longer touch the exam.",
         "“Print” typesets the booklets as PDF files in the exam folder, with corner marks and a page code in the footer for reading the scans. With “Each booklet also as a PDF of its own”, each booklet also lies as a file of its own in the subfolder “Single booklets”; printed as single jobs, the printer staples each booklet by itself.",
-        "“Scans” reads the completed booklets as PDF from the copier, in any order and in several batches. Each page finds its booklet by its page code, pages of older prints by their QR code; whatever is not clear, such as a filled-in box, an unclear student number or a point strip without a cross, comes as a doubtful case with an image crop that you decide with the keyboard; for a free-text answer it shows the whole answer, so that you can mark it on the screen. Pages without a booklet, pages scanned twice and missing pages are listed on the right as notes.",
-        "“Results” in the scans works by § 5 (3) AT: the pass mark is 60 % of the points or 80 % of the mean, whichever is lower, and the grades follow from the share of points above the mark. While doubtful cases are open or pages are missing, the result is marked provisional. The item analysis shows odd questions; a struck one counts for nobody, and whoever would end up worse keeps the grade without the strike. “Results (Excel)” writes an Excel workbook into the exam folder, in the language of the interface: grades per booklet, points per question, item analysis and an overview with the grade distribution.",
+        "“Scans” leads, once the exam is printed, to the page Scans, where you read the completed booklets; the grades are then under Results. Both pages work on the exam that is open here.",
       ],
       tour: [
         { target: "exams-new", title: "New exam", text: "Asks for title, date, language and whether the answers go on an answer sheet or below the questions." },
@@ -286,9 +284,73 @@ export const HELP = {
         { target: "exam-vignette", title: "Vignettes", text: "Takes a vignette into the exam; questions dropped on it belong to it, and it moves with them as one block." },
         { target: "exam-view", title: "Questions or outline", text: "The outline shows one line per question, handy for ordering the whole exam. The arrow next to it hides the answers." },
         { target: "exam-freeze", title: "Freeze", text: "Copies the questions into the exam folder so that the exam is fixed. “Unfreeze” takes that back as long as it has not been written." },
-        { target: "exam-scans", title: "Scans", text: "After the exam: read the scanned booklets and decide the doubtful cases. Possible once the exam has been printed." },
+        { target: "exam-scans", title: "Scans", text: "After the exam: leads to the page Scans to read the scanned booklets. Possible once the exam has been printed." },
         { target: "exam-preview", title: "Preview", text: "Opens a sample booklet in the browser, without a name and unshuffled. Reloading typesets it again with the current state; the button there turns blue as soon as the exam has changed. The answer key is one click away." },
         { target: "exam-print", title: "Print", text: "Typesets booklet, answer sheet and answer key as PDF files in the exam folder." },
+      ],
+    },
+  },
+
+  "/scans": {
+    de: {
+      title: "Scans",
+      intro: "Nach der Klausur liest du hier die gescannten Hefte ein und entscheidest, was Markwise nicht sicher lesen konnte. Der Schritt zwischen Klausuren und Ergebnissen.",
+      points: [
+        "Oben wählst du die Klausur; voreingestellt ist die, die unter Klausuren offen ist. „Zur Klausur“ springt zu ihr zurück.",
+        "Liest die ausgefüllten Hefte als PDF vom Kopierer ein, in beliebiger Reihenfolge und in mehreren Stapeln. Jede Seite findet über ihren Seitencode ihr Heft, Seiten aus älteren Drucken über ihren QR-Code; was nicht eindeutig ist, etwa ein ausgefülltes Kästchen, eine unklare Matrikelnummer oder eine Punkteleiste ohne Kreuz, kommt als Zweifelsfall mit Bildausschnitt, den du mit der Tastatur entscheidest; bei einer Freitextantwort zeigt er die ganze Antwort, sodass du sie am Bildschirm bewerten kannst. Seiten ohne Heft, doppelte und fehlende Seiten stehen rechts als Hinweise.",
+        "Rechts steht je Heft, ob alle Seiten da sind und wie viele Fälle noch offen sind, darunter die eingelesenen Dateien. Eine Datei lässt sich wieder entfernen; deine Entscheidungen bleiben.",
+      ],
+      tour: [
+        { target: "scans-exam", title: "Die Klausur", text: "Welche Klausur du einliest. Die Wahl gilt auch für Ergebnisse und für die Klausurseite." },
+        { target: "scans-read", title: "Scans einlesen", text: "Wählt eine PDF vom Kopierer. Mehrere Stapel nacheinander gehen, in beliebiger Reihenfolge." },
+        { target: "scans-cases", title: "Zweifelsfälle", text: "Ein Fall nach dem anderen mit Bildausschnitt. X für angekreuzt, L für leer, Ziffern für Punkte, R, H und F für richtig, halb und falsch bei Beschriftungen; die Pfeile blättern." },
+        { target: "scans-booklets", title: "Hefte und Dateien", text: "Je Heft, ob es vollständig ist und was offen ist, dazu die eingelesenen Dateien und Hinweise auf fehlende oder doppelte Seiten." },
+      ],
+    },
+    en: {
+      title: "Scans",
+      intro: "After the exam you read the scanned booklets here and decide what Markwise could not read for certain. The step between Exams and Results.",
+      points: [
+        "At the top you choose the exam; preset is the one open under Exams. “To the exam” goes back to it.",
+        "Reads the completed booklets as PDF from the copier, in any order and in several batches. Each page finds its booklet by its page code, pages of older prints by their QR code; whatever is not clear, such as a filled-in box, an unclear student number or a point strip without a cross, comes as a doubtful case with an image crop that you decide with the keyboard; for a free-text answer it shows the whole answer, so that you can mark it on the screen. Pages without a booklet, pages scanned twice and missing pages are listed on the right as notes.",
+        "On the right, each booklet shows whether all its pages are there and how many cases are still open, with the files read below. A file can be removed again; your decisions stay.",
+      ],
+      tour: [
+        { target: "scans-exam", title: "The exam", text: "Which exam you read. The choice holds for Results and the exam page too." },
+        { target: "scans-read", title: "Read scans", text: "Chooses a PDF from the copier. Several batches one after the other are fine, in any order." },
+        { target: "scans-cases", title: "Doubtful cases", text: "One case after the other with an image crop. X for ticked, L for empty, digits for points, R, H and F for right, half and wrong in labelling; the arrows page." },
+        { target: "scans-booklets", title: "Booklets and files", text: "For each booklet whether it is complete and what is open, with the files read and notes on missing or doubled pages." },
+      ],
+    },
+  },
+
+  "/results": {
+    de: {
+      title: "Ergebnisse",
+      intro: "Punkte, Bestehensgrenze und Noten der Klausur, die Aufgabenanalyse und die Ergebnisliste für Excel. Die Seite rechnet jedes Mal neu, wenn du sie öffnest.",
+      points: [
+        "Oben wählst du die Klausur, wie unter Scans.",
+        "Markwise rechnet nach § 5 Abs. 3 AT: Bestehensgrenze 60 % der Punkte oder 80 % des Durchschnitts, je nachdem, was niedriger ist, und die Noten aus dem Anteil der Punkte über der Grenze. Solange Zweifelsfälle offen sind oder Seiten fehlen, ist das Ergebnis als vorläufig markiert. Die Aufgabenanalyse zeigt auffällige Fragen; eine gestrichene zählt für niemanden, und wer dadurch schlechter würde, behält die Note ohne Streichung. „Ergebnisliste“ schreibt eine Excel-Datei in den Klausurordner, in der Sprache der Oberfläche: Noten je Heft, Punkte je Frage, Aufgabenanalyse und einen Überblick mit Notenverteilung.",
+        "„Ergebnisliste (Excel)“ schreibt Ergebnisse.xlsx in den Klausurordner, in der Sprache der Oberfläche, und öffnet sie: Noten je Heft, Punkte je Frage, Aufgabenanalyse und Überblick mit Notenverteilung.",
+      ],
+      tour: [
+        { target: "results-exam", title: "Die Klausur", text: "Welche Klausur ausgewertet wird. Die Wahl gilt auch für Scans und die Klausurseite." },
+        { target: "results-view", title: "Kennzahlen, Noten, Analyse", text: "Oben die Kennzahlen, links die Noten je Heft und die Verteilung, rechts die Aufgabenanalyse. Ein Häkchen unter „gestrichen“ streicht eine fehlerhafte Frage für alle." },
+        { target: "results-write", title: "Ergebnisliste", text: "Schreibt die Excel-Datei in den Klausurordner. Nach einer Streichung noch einmal klicken." },
+      ],
+    },
+    en: {
+      title: "Results",
+      intro: "Points, pass mark and grades of the exam, the item analysis and the results workbook for Excel. The page works them out again each time you open it.",
+      points: [
+        "At the top you choose the exam, as on Scans.",
+        "Markwise works by § 5 (3) AT: the pass mark is 60 % of the points or 80 % of the mean, whichever is lower, and the grades follow from the share of points above the mark. While doubtful cases are open or pages are missing, the result is marked provisional. The item analysis shows odd questions; a struck one counts for nobody, and whoever would end up worse keeps the grade without the strike. “Results (Excel)” writes an Excel workbook into the exam folder, in the language of the interface: grades per booklet, points per question, item analysis and an overview with the grade distribution.",
+        "“Results (Excel)” writes Results.xlsx into the exam folder, in the language of the interface, and opens it: grades per booklet, points per question, item analysis and an overview with the grade distribution.",
+      ],
+      tour: [
+        { target: "results-exam", title: "The exam", text: "Which exam is graded. The choice holds for Scans and the exam page too." },
+        { target: "results-view", title: "Figures, grades, analysis", text: "At the top the key figures, on the left the grades per booklet and the distribution, on the right the item analysis. A tick under “struck” strikes a faulty question for everybody." },
+        { target: "results-write", title: "Results workbook", text: "Writes the Excel file into the exam folder. Click again after striking a question." },
       ],
     },
   },

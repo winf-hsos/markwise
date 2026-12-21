@@ -1,6 +1,5 @@
 <script>
   import { onDestroy, tick } from "svelte";
-  import ExamResults from "./ExamResults.svelte";
   import Icon from "./Icon.svelte";
   import InlineText from "./InlineText.svelte";
   import { afterUndo } from "../lib/undo.svelte.js";
@@ -10,15 +9,15 @@
 
   // The exam's scans: read the PDFs from the copier, decide the doubtful cases one by one with the keyboard, and see
   // which booklets came back and what went wrong on the way. Everything is kept in the exam's folder "Scans";
-  // `exam` is the exam as get_exam answers, `onclose` leads back to the exam.
-  let { exam, onclose } = $props();
+  // `exam` is the exam as list_exams or get_exam answers. The grades are on the page Results. `active` is false while
+  // the page is in the background, so that its keys do not decide cases from another page.
+  let { exam, active = true } = $props();
 
   let summary = $state(null);
   let reading = $state(false);
   let progress = $state(null);
   let path = $state("");
   let showDecided = $state(false);
-  let tab = $state("cases"); // the doubtful cases, or the results worked out from the scans
   let index = $state(0);
   let crops = $state({});
   let entry = $state("");
@@ -116,7 +115,7 @@
   }
 
   function keys(event) {
-    if (tab !== "cases" || !current || reading || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!active || !current || reading || event.ctrlKey || event.altKey || event.metaKey) return;
     const typing = event.target.closest?.("input, textarea, select");
     if (event.key === "ArrowRight" || (event.key === "Enter" && !typing && current.decided)) { move(1); event.preventDefault(); return; }
     if (event.key === "ArrowLeft") { move(-1); event.preventDefault(); return; }
@@ -180,15 +179,13 @@
 
 <div class="exam-shell scan-shell">
   <header class="editor-bar">
-    <button class="btn ghost" onclick={onclose}><Icon name="back" />{t("exams.backToExam")}</button>
     <b class="exam-title">{exam.title}</b>
-    <span class="tag">{t("scans.title")}</span>
     <span class="spacer"></span>
     {#if summary?.sources.length}
       <button class="btn ghost" onclick={() => call("open_scans_folder", exam.path).catch((err) => showToast(errorText(err)))}><Icon name="folder" />{t("scans.folder")}</button>
     {/if}
     {#if app.info?.dialogs}
-      <button class="btn primary" disabled={reading} onclick={pick}><Icon name="upload" />{t("scans.read")}</button>
+      <button class="btn primary" data-tour="scans-read" disabled={reading} onclick={pick}><Icon name="upload" />{t("scans.read")}</button>
     {/if}
   </header>
 
@@ -220,20 +217,14 @@
       <span class:warn-text={summary.open > 0}><b>{summary.open}</b> {t("scans.open")}</span>
       {#if summary.problems.length}<span class="tag red">{t("scans.problems", { n: summary.problems.length })}</span>{/if}
       <span class="spacer"></span>
-      {#if tab === "cases"}
-        <label class="check-line"><input type="checkbox" bind:checked={showDecided} onchange={() => (index = 0)} />{t("scans.showDecided")}</label>
+      <label class="check-line"><input type="checkbox" bind:checked={showDecided} onchange={() => (index = 0)} />{t("scans.showDecided")}</label>
+      {#if summary.booklets.length}
+        <a class="btn ghost btn-small" href="#/results"><Icon name="chart" />{t("flow.toResults")}</a>
       {/if}
-      <div class="seg" role="group">
-        <button type="button" class:on={tab === "cases"} onclick={() => (tab = "cases")}>{t("scans.cases")}</button>
-        <button type="button" class:on={tab === "results"} onclick={() => (tab = "results")}>{t("results.title")}</button>
-      </div>
     </div>
 
-    {#if tab === "results"}
-      <ExamResults {exam} version={summary} />
-    {:else}
     <div class="scan-split">
-      <section class="scan-case" aria-label={t("scans.cases")}>
+      <section class="scan-case" aria-label={t("scans.cases")} data-tour="scans-cases">
         {#if current}
           <div class="case-head">
             <button class="icon-btn" aria-label={t("scans.prev")} title={t("scans.prev")} disabled={index === 0} onclick={() => move(-1)}><Icon name="back" /></button>
@@ -300,7 +291,7 @@
         {/if}
       </section>
 
-      <aside class="scan-side">
+      <aside class="scan-side" data-tour="scans-booklets">
         {#if summary.problems.length}
           <h3 class="pane-title">{t("scans.problemsTitle")}</h3>
           <ul class="scan-problems">
@@ -334,6 +325,5 @@
         </ul>
       </aside>
     </div>
-    {/if}
   {/if}
 </div>

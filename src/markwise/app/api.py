@@ -746,7 +746,8 @@ class Api:
     def _exam_entry(exam: Exam) -> dict:
         return {"path": str(exam.root), "title": exam.title, "date": exam.date, "semester": exam.semester,
                 "language": exam.language, "answers": exam.answers, "questions": len(exam.questions),
-                "points": exam.total_points(), "frozen": bool(exam.frozen)}
+                "points": exam.total_points(), "frozen": bool(exam.frozen),
+                "printed": any(f["name"] == booklet.LAYOUT_FILE for f in booklet.printed_files(exam))}
 
     @_answer
     def list_exams(self, module_path: str) -> list:

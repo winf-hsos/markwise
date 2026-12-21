@@ -1300,3 +1300,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .image-large { display: grid; place-items: center; padding: 16px; background: var(--surface); border-radius: var(--radius-m); }
 .image-large img { max-height: 420px; }
 .image-actions { display: flex; gap: 8px; margin-bottom: 8px; }
+
+/* --- Scans and Results: the exam they work on ------------------------------------------ */
+.flow-exam { display: flex; align-items: center; gap: 10px; margin: -6px 0 16px; }
+.flow-exam > span { font-weight: 600; color: var(--ink-soft); }
+.flow-exam .select { width: auto; min-width: 280px; max-width: 520px; height: 34px; }
+.results-scroll { flex: 1; min-height: 0; overflow: auto; }

@@ -13,6 +13,9 @@
     ["/vignettes", "nav.vignettes", "vignette"],
     ["/images", "nav.images", "image"],
     ["/exams", "nav.exams", "exams"],
+    // after the exam, in the order of the work (Nicolas, 2026-12-21)
+    ["/scans", "nav.scans", "upload"],
+    ["/results", "nav.results", "chart"],
   ];
 </script>
 
