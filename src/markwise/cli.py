@@ -774,17 +774,23 @@ def cmd_exam_print(args) -> int:
     if args.anonymous is not None and args.anonymous != exam.anonymous:
         exam.anonymous = args.anonymous
         exam.save()
+    if args.split is not None and args.split != exam.booklet_files:
+        exam.booklet_files = args.split
+        exam.save()
     try:
         printed = print_exam(exam, booklets=args.booklets)
     except BookletError as exc:
         raise ValueError(str(exc)) from None
     if args.json:
         _print_json({"folder": str(printed.folder), "files": [str(p) for p in printed.files],
-                     "pages_per_booklet": printed.pages_per_booklet, "booklets": printed.booklets})
+                     "pages_per_booklet": printed.pages_per_booklet, "booklets": printed.booklets,
+                     "singles": str(printed.singles) if printed.singles else None, "single_files": printed.single_files})
     else:
         print(f"{printed.booklets} numbered booklets, {printed.pages_per_booklet} pages each to scan, in {printed.folder}")
         for path in printed.files:
             print(f"  {path.name}")
+        if printed.singles:
+            print(f"  {printed.singles.name}\\ ({printed.single_files} PDF, one per booklet)")
     return 0
 
 
@@ -1221,6 +1227,11 @@ def build_parser() -> argparse.ArgumentParser:
                             "student number ticked (remembered for the exam)")
     named.add_argument("--named", dest="anonymous", action="store_false",
                        help="one booklet with name per participant again")
+    apart = p.add_mutually_exclusive_group()
+    apart.add_argument("--split", dest="split", action="store_true", default=None,
+                       help="also write each booklet as a PDF of its own into a subfolder, so that a printer staples "
+                            "each job by itself (remembered for the exam)")
+    apart.add_argument("--no-split", dest="split", action="store_false", help="no single booklets any more")
     p.set_defaults(func=cmd_exam_print)
     p = exam.add_parser("scan", parents=[common],
                         help="read scanned booklets (PDF from the copier) into the exam; without files, show the state")

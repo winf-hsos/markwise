@@ -9,12 +9,14 @@
   // list every participant gets a booklet with name and student number, followed by the spare booklets, unless
   // anonymous booklets are chosen; without a list, or anonymous, as many numbered booklets as asked for, whose names
   // come from the list by the student number when the scans are read. `exam` is the exam as get_exam answers;
-  // `onprinted` receives it again with the new files.
+  // `onprinted` receives it again with the new files. On request each booklet also goes into a PDF of its own, for a
+  // printer that staples each job by itself; the choice stays with the exam.
   let { open = $bindable(false), exam, onprinted } = $props();
 
   let copies = $state(30);
   let spares = $state(0);
   let anonymous = $state(false);
+  let apart = $state(false);
   let busy = $state(false);
   let error = $state("");
 
@@ -24,6 +26,7 @@
       spares = exam?.spares ?? 0;
       const chosen = Boolean(exam?.anonymous);  // read from the exam only, so that the switch below is not undone
       anonymous = chosen;
+      apart = Boolean(exam?.booklet_files);
       if (chosen && exam?.participants) copies = exam.participants + (exam.spares ?? 0);
     }
   });
@@ -37,7 +40,7 @@
     anonymous = on;
   }
   const errors = $derived((exam?.findings ?? []).filter((f) => f.severity === "error").length);
-  const pdfs = $derived((exam?.printed ?? []).filter((f) => f.name.endsWith(".pdf")));
+  const pdfs = $derived((exam?.printed ?? []).filter((f) => f.name.endsWith(".pdf") || f.folder));
   const when = $derived(
     exam?.printed?.length ? new Date(Math.max(...exam.printed.map((f) => f.modified)) * 1000).toLocaleString() : "",
   );
@@ -51,6 +54,7 @@
         await call("update_exam", exam.path, { spares: Math.max(0, Math.round(spares) || 0) });
       }
       if (listed && anonymous !== Boolean(exam.anonymous)) await call("update_exam", exam.path, { anonymous });
+      if (apart !== Boolean(exam.booklet_files)) await call("update_exam", exam.path, { booklet_files: apart });
       const answer = await call("print_exam", exam.path, total);
       onprinted?.(answer);
       showToast(t("print.done", { n: total }));
@@ -85,6 +89,9 @@
         <input class="input" type="number" min="1" max="999" step="1" bind:value={copies} />
         <span class="hint">{t(listed ? "print.anonymousHint" : "print.copiesHint", { n: listed })}</span></label>
     {/if}
+    <label class="check-line print-apart"><input type="checkbox" bind:checked={apart} />{t("print.apart")}</label>
+    <p class="hint">{t(exam?.answers === "inline" ? "print.apartHintInline" : exam?.shuffle && exam.shuffle !== "none"
+      ? "print.apartHintSheetShuffled" : "print.apartHintSheet")}</p>
     {#if exam?.shuffle && exam.shuffle !== "none"}<p class="hint">{t(`print.shuffle.${exam.shuffle}`)}</p>{/if}
     {#if !exam?.frozen}<p class="hint">{t("print.notFrozen")}</p>{/if}
     {#if errors}<p class="form-error" role="alert">{t("print.hasErrors", { n: errors })}</p>{/if}
@@ -93,7 +100,8 @@
         <span>{t("print.last", { when })}</span>
         <div class="print-files">
           {#each pdfs as f (f.name)}
-            <button type="button" class="btn ghost" onclick={() => openFile(f.name)}><Icon name="file" />{f.name}</button>
+            <button type="button" class="btn ghost" onclick={() => openFile(f.name)}>
+              <Icon name={f.folder ? "folder" : "file"} />{f.folder ? t("print.apartFolder", { name: f.name, n: f.files }) : f.name}</button>
           {/each}
         </div>
       </div>

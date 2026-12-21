@@ -107,6 +107,46 @@ def test_the_answer_sheet_reads_back_and_replaces_the_last_print(exam):
     assert "Yellow." in key and "Mock Exam" in key
 
 
+def test_each_booklet_can_also_go_into_a_file_of_its_own(exam):
+    """For a printer that staples each job: one PDF per booklet in a subfolder, named by number only (Nicolas,
+    2026-12-21)."""
+    exam.booklet_files = True
+    exam.save()
+    printed = booklet.print_exam(exam, booklets=3)
+    singles = sorted(p.name for p in printed.singles.iterdir())
+    assert printed.singles.name == "Single booklets" and singles == [f"Booklet 00{n}.pdf" for n in (1, 2, 3)]
+    with pymupdf.open(printed.folder / "Exam booklet with answers.pdf") as whole:
+        for n, name in enumerate(singles):
+            with pymupdf.open(printed.singles / name) as one:
+                assert one.page_count == printed.pages_per_booklet
+                assert one[0].get_text() == whole[n * printed.pages_per_booklet].get_text()
+    listed = booklet.printed_files(exam)
+    assert listed[-1]["name"] == "Single booklets" and listed[-1]["files"] == 3
+
+    # with an answer sheet and shuffling, each booklet has its own question booklet beside its answer sheet
+    exam.answers, exam.shuffle = "sheet", "individual"
+    exam.save()
+    printed = booklet.print_exam(exam, booklets=2)
+    assert sorted(p.name for p in printed.singles.iterdir()) == [
+        "Answer sheet 001.pdf", "Answer sheet 002.pdf", "Booklet 001.pdf", "Booklet 002.pdf"]
+    with (pymupdf.open(printed.folder / "Exam booklet.pdf") as whole,
+          pymupdf.open(printed.singles / "Booklet 001.pdf") as first,
+          pymupdf.open(printed.singles / "Booklet 002.pdf") as two):
+        assert first.page_count + two.page_count == whole.page_count and first.page_count % 2 == 0
+        second = " ".join(two[0].get_text().split())
+    assert "Booklet 002" in second and "Booklet 001" not in second
+
+    # unshuffled, one question booklet serves everyone; switched off, the folder goes with the next print
+    exam.shuffle = "none"
+    exam.save()
+    printed = booklet.print_exam(exam, booklets=2)
+    assert sorted(p.name for p in printed.singles.iterdir()) == ["Answer sheet 001.pdf", "Answer sheet 002.pdf"]
+    exam.booklet_files = False
+    exam.save()
+    printed = booklet.print_exam(exam, booklets=2)
+    assert printed.singles is None and not (printed.folder / "Single booklets").exists()
+
+
 def test_nothing_printed_names_the_tool(exam):
     """The papers name the exam, never the program that printed them (Nicolas, 2026-12-21)."""
     for answers in ("inline", "sheet"):

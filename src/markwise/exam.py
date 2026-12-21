@@ -151,6 +151,7 @@ class Exam:
     seed: int = 0  # fixes the shuffled orders, so that printing again gives the same booklets
     spares: int = 0  # anonymous booklets printed in addition to the personalised ones
     anonymous: bool = False  # booklets without names even with a participant list; names come by the student number
+    booklet_files: bool = False  # each booklet also as a PDF of its own, so that a printer staples each job by itself
     scoring: str = "all"  # fixed beforehand with the points, as § 5 (3) c AT asks for the weights
     hide_letters: bool = False  # the letters a, b, c … beside the options left out, where nothing needs them
     hide_parts: bool = False  # the cover without the list of the exam's parts and their points
@@ -197,6 +198,7 @@ class Exam:
             seed=int(raw.get("seed", 0)),
             spares=int(raw.get("spares", 0)),
             anonymous=bool(raw.get("anonymous", False)),
+            booklet_files=bool(raw.get("booklet_files", False)),
             scoring=str(raw.get("scoring")) if raw.get("scoring") in SCORING_MODES else "all",
             hide_letters=bool(raw.get("hide_letters", False)),
             hide_parts=bool(raw.get("hide_parts", False)),
@@ -259,6 +261,7 @@ class Exam:
             "seed": self.seed,
             "spares": self.spares,
             "anonymous": self.anonymous,
+            "booklet_files": self.booklet_files,
             "scoring": "" if self.scoring == "all" else self.scoring,
             "hide_letters": self.hide_letters,
             "hide_parts": self.hide_parts,

@@ -218,7 +218,7 @@ Vorschlag machen; entscheiden (`exam decide`) und Noten schreiben (`exam grade -
 | `markwise exam redraw <klausur> <kennung>` | eine Frage gegen eine andere ihres Themas tauschen |
 | `markwise exam participants <klausur> [<export>]` | Teilnehmendenliste einlesen (Regel 2) |
 | `markwise exam freeze <klausur> --by <name>` | Klausur einfrieren (Regel 1) |
-| `markwise exam print <klausur>` | Hefte, Lösungsschlüssel und `layout.json` setzen |
+| `markwise exam print <klausur>` | Hefte, Lösungsschlüssel und `layout.json` setzen; `--split` legt jedes Heft zusätzlich als eigene PDF in den Unterordner „Einzelne Hefte“ (die Klausur merkt es sich, `--no-split` nimmt es zurück) |
 | `markwise exam scan <klausur> [<scan.pdf>…]` | Scans einlesen oder den Stand zeigen |
 | `markwise exam cases <klausur>` | offene Zweifelsfälle mit Bildausschnitten (Regel 2) |
 | `markwise exam decide <klausur> <fall> <wert> --by <name>` | Zweifelsfall entscheiden (Regel 1) |

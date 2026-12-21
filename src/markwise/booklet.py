@@ -56,9 +56,11 @@ PLAIN_MARGINS = "(top: 22mm, bottom: 22mm, left: 22mm, right: 22mm)"
 
 FILES = {
     "de": {"folder": "Druck", "booklet": "Klausurheft.pdf", "sheet": "Antwortbogen.pdf",
-           "inline": "Klausurheft mit Antworten.pdf", "key": "Lösungsschlüssel.pdf"},
+           "inline": "Klausurheft mit Antworten.pdf", "key": "Lösungsschlüssel.pdf",
+           "singles": "Einzelne Hefte", "one_booklet": "Heft {n}.pdf", "one_sheet": "Antwortbogen {n}.pdf"},
     "en": {"folder": "Print", "booklet": "Exam booklet.pdf", "sheet": "Answer sheet.pdf",
-           "inline": "Exam booklet with answers.pdf", "key": "Answer key.pdf"},
+           "inline": "Exam booklet with answers.pdf", "key": "Answer key.pdf",
+           "singles": "Single booklets", "one_booklet": "Booklet {n}.pdf", "one_sheet": "Answer sheet {n}.pdf"},
 }
 
 WORDS = {
@@ -901,6 +903,8 @@ class Printed:
     files: list[Path]
     pages_per_booklet: int
     booklets: int
+    singles: Path | None = None  # the subfolder with each booklet as a PDF of its own, if the exam asks for it
+    single_files: int = 0
 
 
 def _question_booklets(exam: Exam, shown: dict[int, list[Item]], plans: list[BookletPlan], words: dict,
@@ -922,8 +926,30 @@ def _question_booklets(exam: Exam, shown: dict[int, list[Item]], plans: list[Boo
     for plan in plans:
         group = variant_label(exam.shuffle, plan.variant)
         text = f"{words['booklet']} {plan.number:03d}" + (f" · {words['group']} {group}" if group else "") + " · "
-        parts.append(f"#booklet-label.update({_s(text)})#counter(page).update(1)\n" + one(plan.variant))
-    return head + "\n#pagebreak(to: \"odd\")\n".join(parts)
+        # the mark tells where each booklet starts, for writing each into a file of its own
+        parts.append(f"#booklet-label.update({_s(text)})#counter(page).update(1)#metadata({plan.place})<mwqb>\n"
+                     + one(plan.variant))
+    return (head + "\n#pagebreak(to: \"odd\")\n".join(parts)
+            + "\n#context [#metadata(query(<mwqb>).map(m => (p: m.value, page: m.location().page())))<mwqbs>]\n")
+
+
+def _booklet_starts(build: Path) -> dict[int, int]:
+    """Where each shuffled question booklet starts in the last compiled source: place → first page (1-based)."""
+    found = json.loads(typst.query(str(build / "main.typ"), "<mwqbs>", field="value", one=True, root=str(build),
+                                   package_path=str(PACKAGES)))
+    return {int(m["p"]): int(m["page"]) for m in found}
+
+
+def _split(pdf: bytes, ranges: list[tuple[int, int]]) -> list[bytes]:
+    """The pages of each range (first and last page, 1-based) as a PDF of their own."""
+    import pymupdf
+    out = []
+    with pymupdf.open(stream=pdf, filetype="pdf") as whole:
+        for first, last in ranges:
+            with pymupdf.open() as part:
+                part.insert_pdf(whole, from_page=first - 1, to_page=last - 1)
+                out.append(part.tobytes(garbage=3, deflate=True))
+    return out
 
 
 def _answer_sheet(items: list[Item], words: dict, cover_space: str) -> str:
@@ -955,7 +981,10 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
     """Typeset the exam into its print folder: question booklet and answer sheet, or the booklet with the boxes
     below the questions; the answer key; and `layout.json` for reading the scans. With a participant list, one
     booklet per participant and the exam's spares; otherwise, or when the exam is set to anonymous booklets,
-    `booklets` anonymous ones, whose names come from the list by the student number when the scans are read."""
+    `booklets` anonymous ones, whose names come from the list by the student number when the scans are read. When the
+    exam asks for it, each booklet (and with an answer sheet each sheet, and each shuffled question booklet) is also
+    written into a PDF of its own in a subfolder, named by its number only, so that a printer that staples each job
+    gets one job per booklet."""
     module = module or Module.around(exam.root)
     items = items_of(exam, module)
     lang = exam.language if exam.language in WORDS else "de"
@@ -968,6 +997,8 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
     shown = {v: variant_items(items, variant) for v, variant in variants.items()}
     used = sorted({p.variant for p in plans})
     output: dict[str, bytes] = {}  # goes to the folder once everything is typeset
+    singles: dict[str, bytes] = {}  # goes to the subfolder for single booklets
+    numbers = [f"{p.number:03d}" for p in plans]
 
     with tempfile.TemporaryDirectory() as tmp:
         build = Path(tmp)
@@ -982,12 +1013,26 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
                         for v in used}
             scanned = _scanned(contents, setup, code, exam, plans, build)
             output[files["inline"]] = scanned.pdf
+            single = "one_booklet"
         else:
-            output[files["booklet"]] = _compile(_question_booklets(exam, shown, plans, words, module, names, lang),
-                                                build, query=False).pdf
+            booklets_pdf = _compile(_question_booklets(exam, shown, plans, words, module, names, lang), build,
+                                    query=False)
+            output[files["booklet"]] = booklets_pdf.pdf
+            if exam.booklet_files and exam.shuffle != "none":  # unshuffled, one question booklet serves everyone
+                starts = _booklet_starts(build)
+                firsts = [starts[p.place] for p in plans]
+                ranges = list(zip(firsts, [f - 1 for f in firsts[1:]] + [booklets_pdf.pages]))
+                for number, data in zip(numbers, _split(booklets_pdf.pdf, ranges)):
+                    singles[files["one_booklet"].format(n=number)] = data
             scanned = _scanned({v: _answer_sheet(shown[v], words, cover_space) for v in used}, setup, code, exam,
                                plans, build)
             output[files["sheet"]] = scanned.pdf
+            single = "one_sheet"
+        if exam.booklet_files:
+            n = scanned.pages_per_booklet
+            ranges = [(i * n + 1, (i + 1) * n) for i in range(len(plans))]
+            for number, data in zip(numbers, _split(scanned.pdf, ranges)):
+                singles[files[single].format(n=number)] = data
 
         layout = {
             "version": 2, "exam": code, "answers": exam.answers, "language": lang, "shuffle": exam.shuffle,
@@ -1007,16 +1052,28 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
                                         query=False).pdf
 
     folder.mkdir(exist_ok=True)
+    apart = folder / files["singles"]
     try:
-        # A print in the other answer form would not match the new layout, so the last print goes as a whole.
+        # A print in the other answer form would not match the new layout, so the last print goes as a whole,
+        # the single booklets included.
         for name in [files[k] for k in ("booklet", "sheet", "inline", "key")] + [LAYOUT_FILE]:
             (folder / name).unlink(missing_ok=True)
+        if apart.is_dir():
+            for old in apart.glob("*.pdf"):
+                old.unlink()
+            if not any(apart.iterdir()):
+                apart.rmdir()
         for name, data in output.items():
             (folder / name).write_bytes(data)
+        if singles:
+            apart.mkdir(exist_ok=True)
+            for name, data in singles.items():
+                (apart / name).write_bytes(data)
     except PermissionError as exc:
         name = Path(exc.filename).name if exc.filename else files["folder"]
         raise BookletError("booklet_file_open", f"{name} is open in another program", file=name) from None
-    return Printed(folder, [folder / name for name in output], scanned.pages_per_booklet, len(plans))
+    return Printed(folder, [folder / name for name in output], scanned.pages_per_booklet, len(plans),
+                   apart if singles else None, len(singles))
 
 
 def _copy_figures(items: list[Item], build: Path) -> dict[Path, str]:
@@ -1095,8 +1152,13 @@ def printed_files(exam: Exam) -> list[dict]:
     files = FILES[exam.language if exam.language in FILES else "de"]
     folder = exam.root / files["folder"]
     order = [files[k] for k in ("booklet", "sheet", "inline", "key")] + [LAYOUT_FILE]
-    return [{"name": name, "path": str(folder / name), "modified": (folder / name).stat().st_mtime}
-            for name in order if (folder / name).exists()]
+    found = [{"name": name, "path": str(folder / name), "modified": (folder / name).stat().st_mtime}
+             for name in order if (folder / name).exists()]
+    apart = folder / files["singles"]
+    if apart.is_dir() and (count := len(list(apart.glob("*.pdf")))):  # the single booklets, as one folder
+        found.append({"name": files["singles"], "path": str(apart), "modified": apart.stat().st_mtime,
+                      "folder": True, "files": count})
+    return found
 
 
 def _answer_key(exam: Exam, items: list[Item], words: dict, module: Module, lang: str,
