@@ -42,7 +42,6 @@ STEPS = [(85, 1.0), (75, 1.3), (67, 1.7), (59, 2.0), (50, 2.3), (42, 2.7), (34, 
 FAIL = 5.0
 PASS_SHARE, MEAN_SHARE = 0.6, 0.8
 GRADING = "grading.json"  # in the scan folder: the questions struck, who struck them, when
-RESULTS = {"de": "Ergebnisse.xlsx", "en": "Results.xlsx"}
 
 
 class GradingError(Exception):
@@ -243,79 +242,16 @@ def strike(exam: Exam, number: int, on: bool, by: str = "") -> dict:
     return grade(exam)
 
 
-WORDS = {
-    "de": {"grades": "Noten", "analysis": "Aufgabenanalyse", "overview": "Überblick", "booklet": "Heft",
-           "number": "Matrikelnummer", "name": "Name", "points": "Punkte", "maximum": "Maximum", "percent": "Prozent",
-           "grade": "Note", "notes": "Hinweise", "question": "Frage", "id": "Frage-ID", "type": "Typ",
-           "rate": "Lösungsquote", "discrimination": "Trennschärfe", "flags": "auffällig", "struck": "gestrichen",
-           "yes": "ja", "participants": "Teilnehmende", "mean": "Durchschnitt", "mark": "Bestehensgrenze",
-           "by_share": "60 % des Maximums", "by_mean": "80 % des Durchschnitts", "passed": "bestanden",
-           "scoring": "Mehrfachwahl", "all": "alles oder nichts", "partial": "Teilpunkte",
-           "rules": "Regeln", "provisional": "VORLÄUFIG: noch nicht alles eingelesen oder entschieden",
-           "protected": "Note ohne Streichung (§ 5 Abs. 3 d AT)", "pages_missing": "Seiten fehlen",
-           "cases_open": "Zweifelsfälle offen", "points_above_maximum": "Punkte über dem Maximum gekappt",
-           "strike_protected": "Note ohne Streichung", "very_hard": "sehr schwer", "very_easy": "sehr leicht",
-           "no_discrimination": "trennt nicht", "negative_discrimination": "trennt verkehrt", "marker": "Markierung"},
-    "en": {"grades": "Grades", "analysis": "Item analysis", "overview": "Overview", "booklet": "Booklet",
-           "number": "Student number", "name": "Name", "points": "Points", "maximum": "Maximum", "percent": "Percent",
-           "grade": "Grade", "notes": "Notes", "question": "Question", "id": "Question id", "type": "Type",
-           "rate": "Facility", "discrimination": "Discrimination", "flags": "odd", "struck": "struck",
-           "yes": "yes", "participants": "Participants", "mean": "Mean", "mark": "Pass mark",
-           "by_share": "60 % of the maximum", "by_mean": "80 % of the mean", "passed": "passed",
-           "scoring": "Multiple choice", "all": "all or nothing", "partial": "partial points",
-           "rules": "Rules", "provisional": "PROVISIONAL: not everything read or decided yet",
-           "protected": "grade without the strike (§ 5 (3) d AT)", "pages_missing": "pages missing",
-           "cases_open": "doubtful cases open", "points_above_maximum": "points above the maximum capped",
-           "strike_protected": "grade without the strike", "very_hard": "very hard", "very_easy": "very easy",
-           "no_discrimination": "does not discriminate", "negative_discrimination": "discriminates the wrong way",
-           "marker": "marker"},
-}
-
-
-def write_results(exam: Exam) -> Path:
-    """The grade list, the item analysis and an overview as an Excel workbook in the exam folder."""
-    from openpyxl import Workbook
-    from openpyxl.styles import Font
+def write_results(exam: Exam, lang: str | None = None) -> Path:
+    """Grades, points per question, item analysis and an overview as an Excel workbook in the exam folder, in the
+    language of the interface unless `lang` says otherwise: the examiners read it, not the students."""
+    from . import results_workbook, settings
 
     result = grade(exam)
-    lang = exam.language if exam.language in WORDS else "de"
-    w = WORDS[lang]
-    book = Workbook()
-    sheet = book.active
-    sheet.title = w["grades"]
-    sheet.append([w["booklet"], w["number"], w["name"], w["points"], w["maximum"], w["percent"], w["grade"], w["notes"]])
-    for r in sorted(result["rows"], key=lambda r: (r["student_number"] == "", r["student_number"], r["booklet"])):
-        notes = "; ".join(w.get(n["code"], n["code"]) for n in r["notes"])
-        sheet.append([r["booklet"], r["student_number"], r["name"], r["points"], result["maximum"],
-                      r["percent"], r["grade"], notes])
-    for cell in sheet["G"][1:]:
-        cell.number_format = "0.0"
-    items = book.create_sheet(w["analysis"])
-    items.append([w["question"], w["id"], w["type"], w["points"], w["rate"], w["discrimination"], w["flags"], w["struck"]])
-    for a in result["analysis"]:
-        items.append([a["number"], a["id"], a["type"], a["points"], a["rate"], a["discrimination"],
-                      ", ".join(w[f] for f in a["flags"]), w["yes"] if a["struck"] else ""])
-        for label in a.get("labels", []):  # a labelling question: the facility of each marker below it
-            items.append([f"{a['number']} {label['id']})", "", w["marker"], "", label["rate"], "", "", ""])
-    overview = book.create_sheet(w["overview"])
-    lines = [
-        ([w["provisional"]] if not result["final"] else []),
-        [w["participants"], result["participants"]], [w["maximum"], result["maximum"]], [w["mean"], result["mean"]],
-        [w["mark"], result["pass_mark"]], [w["by_share"], result["pass_by_share"]], [w["by_mean"], result["pass_by_mean"]],
-        [w["passed"], result["passed"]], [w["scoring"], w[result["scoring"]]], [w["rules"], "§ 5 Abs. 3 AT (" + result["regulations"] + ")"],
-        [w["struck"], ", ".join(str(n) for n in result["struck"]) or "-"], [],
-        [w["grade"], w["participants"]], *[[k, v] for k, v in result["scale"].items()],
-    ]
-    for line in lines:
-        overview.append(line)
-    for ws in (sheet, items, overview):
-        for cell in ws[1]:
-            cell.font = Font(bold=True)
-        for column in ws.columns:
-            ws.column_dimensions[column[0].column_letter].width = max(10, min(48, max(len(str(c.value or "")) for c in column) + 2))
-    target = exam.root / RESULTS[lang]
+    lang = lang or settings.load().language
+    module = Module.around(exam.root)
+    target = exam.root / results_workbook.FILES.get(lang, results_workbook.FILES["de"])
     try:
-        book.save(target)
+        return results_workbook.write(result, exam.title, module.display_name(lang), exam.date, lang, exam.root)
     except PermissionError:
         raise GradingError("grading_file_busy", f"{target.name} is open in another program", file=target.name) from None
-    return target

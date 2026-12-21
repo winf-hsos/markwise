@@ -104,12 +104,28 @@ def test_the_results_go_into_a_workbook_in_the_exam_folder(graded):
     path = grading.write_results(graded)
     assert path == graded.root / "Ergebnisse.xlsx"
     book = load_workbook(path)
-    assert book.sheetnames == ["Noten", "Aufgabenanalyse", "Überblick"]
-    grades = list(book["Noten"].values)
-    assert grades[0][:7] == ("Heft", "Matrikelnummer", "Name", "Punkte", "Maximum", "Prozent", "Note")
-    assert sorted(row[6] for row in grades[1:]) == [1.0, 2.7, 5.0, 5.0]
-    analysis = list(book["Aufgabenanalyse"].values)
-    assert len(analysis) == 7 and "Name" not in analysis[0]  # no personal data in the item analysis
+    assert book.sheetnames == ["Noten", "Punkte je Frage", "Aufgabenanalyse", "Überblick"]
+    sheet = book["Noten"]
+    head = next(r for r in range(1, 8) if sheet.cell(r, 1).value == "Heft")
+    assert sheet.cell(1, 1).value == graded.title and sheet.freeze_panes == f"A{head + 1}"
+    grades = [row for row in sheet.iter_rows(min_row=head, values_only=True)]
+    assert grades[0][:7] == ("Heft", "Matrikelnummer", "Name", "Punkte", "Anteil", "Note", "Bestanden")
+    assert sorted(row[5] for row in grades[1:]) == [1.0, 2.7, 5.0, 5.0]
+    assert all(0 <= row[4] <= 1 for row in grades[1:])  # a share Excel shows as per cent
+    assert sheet.cell(head + 1, 5).number_format == "0.0 %"
+    points = book["Punkte je Frage"]
+    assert [c.value for c in points[head]][3:5] == ["1", "2"]
+    analysis = book["Aufgabenanalyse"]
+    texts = [str(c.value) for row in analysis.iter_rows() for c in row if c.value is not None]
+    assert "Name" not in texts and "Lösungsquote" in texts  # no personal data in the item analysis
+    rate = next(c for row in analysis.iter_rows() for c in row if isinstance(c.value, float) and c.column == 5)
+    assert rate.number_format == "0 %" and 0 <= rate.value <= 1
+
+
+def test_the_results_follow_the_language_asked_for_not_the_exam(graded):
+    path = grading.write_results(graded, lang="en")
+    assert path.name == "Results.xlsx"
+    assert load_workbook(path).sheetnames == ["Grades", "Points per question", "Item analysis", "Overview"]
 
 
 def test_free_text_counts_the_points_ticked_in_its_strip(exam, tmp_path):
