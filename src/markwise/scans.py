@@ -485,7 +485,10 @@ def summary(exam: Exam) -> dict:
     """Every booklet put together from its pages and the decisions, the open cases and the problems."""
     data, decided = readings(exam), decisions(exam)
     lf = layout_file(exam)
-    layout = json.loads(lf.read_text(encoding="utf-8")) if lf.exists() else {"booklets": [], "variants": {}}
+    layout = json.loads(lf.read_text(encoding="utf-8")) if lf.exists() else {}
+    old_print = bool(layout) and layout.get("version", 1) < 2
+    if layout.get("version", 1) < 2:  # not printed yet, or printed before booklets could be read: nothing to read
+        layout = {"exam": layout.get("exam"), "booklets": [], "variants": {}}
     booklets_info = {b["booklet"]: b for b in layout.get("booklets", [])}
     code = layout.get("exam")
     exam_ids = [(q.pool, q.id) for q in exam.questions]
@@ -634,6 +637,7 @@ def summary(exam: Exam) -> dict:
         "problems": problems,
         "unread": unread,
         "pages": len(data["pages"]),
+        "old_print": old_print,  # printed by a Markwise whose booklets cannot be read: print again before the exam
         "questions": _marked_by_hand(exam) if any(c.kind in ("points", "label") for c in cases) else {},
     }
 

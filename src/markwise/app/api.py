@@ -23,6 +23,7 @@ from ..pool import LANGUAGES, POOL_FILE, Pool, PoolSettings
 from ..question import TYPES, ConflictError
 
 
+CHART_FOLDERS = {"de": "Grafiken", "en": "Charts"}  # where a chart of the results is saved, in the exam folder
 _PREVIEW = None  # the preview server, started with the first preview
 
 
@@ -1162,6 +1163,35 @@ class Api:
         path = self._grading(grading.write_results, Exam.open(exam_path))
         if sys.platform == "win32" and self._window is not None:
             os.startfile(path)  # noqa: S606 (a file Markwise just wrote into the exam folder)
+        return str(path)
+
+    @_answer
+    def copy_chart(self, data_url: str) -> None:
+        """A chart of the results as a picture on the clipboard, where the browser engine does not put it there."""
+        import base64
+        from .clipboard import ClipboardError, copy_png
+        head, _, data = data_url.partition(",")
+        if head != "data:image/png;base64" or not data:
+            raise Refusal("chart_invalid", "a chart comes as a PNG data URL")
+        try:
+            copy_png(base64.b64decode(data))
+        except ClipboardError as exc:
+            raise Refusal("chart_clipboard", str(exc)) from None
+
+    @_answer
+    def save_chart(self, exam_path: str, name: str, data_url: str) -> str:
+        """A chart of the results as a PNG in the exam's folder `Grafiken` (`Charts`), named by its title."""
+        import base64
+        import re
+        exam = Exam.open(exam_path)
+        head, _, data = data_url.partition(",")
+        if head != "data:image/png;base64" or not data:
+            raise Refusal("chart_invalid", "a chart comes as a PNG data URL")
+        safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name).strip(" .") or "Chart"
+        folder = exam.root / CHART_FOLDERS.get(user_settings.load().language, CHART_FOLDERS["de"])
+        folder.mkdir(exist_ok=True)
+        path = folder / f"{safe}.png"
+        path.write_bytes(base64.b64decode(data))
         return str(path)
 
     # --- newer releases ------------------------------------------------------------------

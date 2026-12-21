@@ -62,6 +62,7 @@ class Question:
     options: list[str] = field(default_factory=list)
     struck: bool = False
     labels: list[str] = field(default_factory=list)  # a labelling question's markers
+    stem: str = ""  # the question as printed, in the exam's language, to tell it apart in the results
 
 
 def grade_of(points: float, mark: float, maximum: float) -> tuple[float, float | None]:
@@ -107,7 +108,7 @@ def questions_of(exam: Exam, module: Module | None = None) -> list[Question]:
         item = item_of(exam.open_pool(module, q.pool), q.id, exam.language, n, q.points)
         out.append(Question(n, q.pool, q.id, item.type, q.points, [o["id"] for o in item.options if o["correct"]],
                             [o["id"] for o in item.options], (q.pool, q.id) in struck,
-                            [label["id"] for label in item.labels]))
+                            [label["id"] for label in item.labels], item.stem))
     return out
 
 
@@ -194,7 +195,7 @@ def grade(exam: Exam, module: Module | None = None) -> dict:
             flags.append("very_easy")
         if r is not None and r < 0.1:
             flags.append("no_discrimination" if r >= 0 else "negative_discrimination")
-        entry = {"number": q.number, "pool": q.pool, "id": q.id, "type": q.type, "points": q.points,
+        entry = {"number": q.number, "pool": q.pool, "id": q.id, "type": q.type, "points": q.points, "stem": q.stem,
                  "rate": None if rate is None else round(rate, 3),
                  "discrimination": None if r is None else round(r, 3), "flags": flags, "struck": q.struck}
         if q.type == "labels":
@@ -216,7 +217,7 @@ def grade(exam: Exam, module: Module | None = None) -> dict:
         "passed": sum(1 for g in grades if g < FAIL), "scale": scale,
         "struck": [q.number for q in questions if q.struck], "questions": len(questions),
         "rows": rows, "analysis": analysis, "pending": pending, "problems": len(read["problems"]),
-        "unread": len(read["unread"]), "final": final,
+        "unread": len(read["unread"]), "final": final, "old_print": read["old_print"],
     }
 
 

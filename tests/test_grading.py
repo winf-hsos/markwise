@@ -152,3 +152,42 @@ def test_command_line_and_interface_grade_strike_and_write(graded, capsys):
     assert api.strike_question(str(graded.root), 1, False)["data"]["struck"] == []
     assert api.grade_exam(str(graded.root))["data"]["pass_mark"] == 2.4
     assert api.strike_question(str(graded.root), 9, True)["code"] == "grading_question_unknown"
+
+
+def test_an_exam_without_booklets_or_with_a_print_too_old_to_read_has_no_results_but_no_error(exam):
+    """Printed before booklets could be read, as an exam printed with Markwise before 0.4.0: the results page said
+    "'int' object is not iterable" (Nicolas, 2026-12-21)."""
+    import json
+
+    from markwise import booklet
+    result = grading.grade(exam)
+    assert result["participants"] == 0 and result["old_print"] is False
+    printed = booklet.print_exam(exam, booklets=2)
+    lf = printed.folder / booklet.LAYOUT_FILE
+    assert grading.grade(exam)["old_print"] is False
+    lf.write_text(json.dumps({"version": 1, "exam": "X", "pages_per_booklet": 2, "booklets": 2, "boxes": []}),
+                  encoding="utf-8")
+    result = grading.grade(exam)
+    assert result["participants"] == 0 and result["old_print"] is True and result["rows"] == []
+
+
+def test_the_item_analysis_names_each_question_by_its_text(graded):
+    analysis = grading.grade(graded)["analysis"]
+    assert all(a["stem"] for a in analysis)
+
+
+def test_a_chart_is_saved_into_the_exam_folder_as_a_png_and_nothing_else(graded):
+    import base64
+
+    import cv2
+    import numpy as np
+
+    from markwise.app.api import CHART_FOLDERS, Api
+    png = cv2.imencode(".png", np.full((8, 12, 3), 200, np.uint8))[1].tobytes()
+    url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    api = Api()
+    path = api.save_chart(str(graded.root), "Noten/verteilung: 1?", url)["data"]
+    saved = graded.root / next(iter(set(CHART_FOLDERS.values()) & {p.name for p in graded.root.iterdir()}))
+    assert saved.is_dir() and path == str(saved / "Notenverteilung 1.png") and (saved / "Notenverteilung 1.png").read_bytes() == png
+    assert api.save_chart(str(graded.root), "x", "data:text/html;base64,PGI+")["code"] == "chart_invalid"
+    assert api.copy_chart("data:image/svg+xml;base64,PGI+")["code"] == "chart_invalid"
