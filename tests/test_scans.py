@@ -362,3 +362,56 @@ def test_a_strip_with_only_the_half_point_is_a_case_with_its_crop_and_question(e
     assert case["crop"] and (scans.folder_of(exam) / case["crop"]).exists()
     asked = result["questions"][case["exam_question"]]
     assert asked["type"] == "free_text" and asked["stem"].startswith("Mix") and asked["expected"] == "Yellow."
+
+
+def test_a_booklet_can_be_looked_through_with_what_was_read_on_its_pages(shuffled, tmp_path):
+    """Each page kept upright as read, its boxes placed on it, and a clear box a person corrects there counts as
+    a decision (Nicolas, 2026-12-21)."""
+    def mark(img, layout, box, info, page):
+        if info["booklet"] == "002" and box.kind == "answer" and box.question == 3:
+            return  # no box ticked at all in question 3 of booklet 002
+        a_everywhere(img, layout, box, info, page)
+
+    images, _ = filled_in(shuffled, mark)
+    scans.read_scan(shuffled, write_pdf(images, tmp_path / "scan.pdf"))
+    view = scans.booklet_view(shuffled, "001")
+    assert all(not p["missing"] and p["width"] > 190 and p["height"] > 270 for p in view["pages"])
+    first = next(p for p in view["pages"] if any(b["kind"] == "answer" for b in p["boxes"]))
+    ticked = [b for b in first["boxes"] if b["kind"] == "answer" and b["state"] == "ticked"]
+    assert ticked and all(b["option"] == "a" and 0 < b["x"] < first["width"] for b in ticked)
+    image = scans.page_view(shuffled, "001", first["page"])
+    assert image.is_file() and cv2.imread(str(image)).shape[1] == pytest.approx(first["width"] * scans.VIEW_PX_PER_MM, abs=2)
+
+    # a page read before the images were kept is read again from its PDF
+    image.unlink()
+    assert scans.page_view(shuffled, "001", first["page"]).is_file()
+
+    # a choice question with nothing ticked
+    two = scans.booklet_view(shuffled, "002")
+    assert [u["question"] for u in two["unanswered"]] == [3]
+    assert any(b["unanswered"] for p in two["pages"] for b in p["boxes"])
+
+    # correcting a box that was read clearly as empty: a case of its own, already decided, and it counts
+    box = next(b for b in first["boxes"] if b["kind"] == "answer" and b["state"] == "empty")
+    result = scans.decide(shuffled, f"001/{box['id']}", "ticked", by="Erika Beispiel")
+    case = next(c for c in result["cases"] if c["key"] == f"001/{box['id']}")
+    assert case["category"] == "checked" and case["decided"]["state"] == "ticked"
+    one = next(b for b in result["booklets"] if b["booklet"] == "001")
+    assert len(one["answers"][box["exam_question"]]) == 2
+    again = next(b for p in scans.booklet_view(shuffled, "001")["pages"] for b in p["boxes"] if b["id"] == box["id"])
+    assert (again["read"], again["state"], again["category"]) == ("empty", "ticked", "checked")
+    result = scans.decide(shuffled, f"001/{box['id']}", None)
+    assert all(c["key"] != f"001/{box['id']}" for c in result["cases"])
+    with pytest.raises(scans.ScanError):
+        scans.decide(shuffled, "001/q99z", "ticked")
+
+
+def test_cases_say_whose_mark_they_are_about(exam, tmp_path):
+    def mark(img, layout, box, info, page):
+        if box.kind == "points":
+            return  # the examiner has not marked the free-text answer
+        a_everywhere(img, layout, box, info, page)
+
+    images, _ = filled_in(exam, mark)
+    result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    assert {c["category"] for c in result["cases"] if c["kind"] == "points"} == {"examiner_missing"}

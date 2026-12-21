@@ -1113,6 +1113,18 @@ class Api:
         return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
     @_answer
+    def booklet_view(self, exam_path: str, booklet: str) -> dict:
+        """A booklet page by page as read, with every box on its page and what counts after the decisions."""
+        return self._scans(scans.booklet_view, Exam.open(exam_path), booklet)
+
+    @_answer
+    def scan_page(self, exam_path: str, booklet: str, page: int) -> str:
+        """The image of a booklet page as read, straightened and upright, as a data URL."""
+        import base64
+        path = self._scans(scans.page_view, Exam.open(exam_path), booklet, int(page))
+        return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+    @_answer
     def open_scans_folder(self, exam_path: str) -> None:
         folder = scans.folder_of(Exam.open(exam_path))
         if not folder.is_dir():

@@ -1306,3 +1306,50 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .flow-exam > span { font-weight: 600; color: var(--ink-soft); }
 .flow-exam .select { width: auto; min-width: 280px; max-width: 520px; height: 34px; }
 .results-scroll { flex: 1; min-height: 0; overflow: auto; }
+
+/* --- looking through the booklets ------------------------------------------------------- */
+.bv { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px 1fr; }
+.bv-side { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-right: 1px solid var(--line-soft); min-height: 0; }
+.bv-cats { display: grid; gap: 4px; font-size: 13px; }
+.bv-cats .check-line { gap: 6px; }
+.bv-cats .muted { margin-left: auto; }
+.bv-list { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 2px; }
+.bv-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--radius-s); background: none; text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
+.bv-item:hover { background: var(--surface); }
+.bv-item.on { background: var(--accent-soft, #e3f4fc); box-shadow: inset 3px 0 0 #009ee3; }
+.bv-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.bv-main { min-height: 0; display: flex; flex-direction: column; }
+.bv-bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); }
+.bv-findings { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line-soft); }
+.bv-findings .tag { cursor: pointer; border: 0; font: inherit; font-size: 12px; }
+.bv-legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 6px 16px; font-size: 12px; color: var(--ink-soft); }
+.bv-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.bv-pages { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 40px; background: var(--surface); }
+.bv-page { margin: 0 auto 18px; max-width: 900px; }
+.bv-page figcaption { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.bv-sheet { position: relative; width: 100%; background: #fff; box-shadow: 0 1px 3px rgba(27, 31, 39, 0.18); }
+.bv-sheet img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; }
+.bv-loading { position: absolute; inset: 0; display: grid; place-items: center; }
+.bv-missing { padding: 40px; text-align: center; color: #b42318; border: 1px dashed #b42318; background: #fff; }
+.bv-box { position: absolute; padding: 0; border: 2px solid transparent; border-radius: 2px; background: transparent; cursor: default; }
+.bv-box.k-answer { cursor: pointer; }
+.bv-box.k-answer:hover { border-color: rgba(0, 158, 227, 0.55); }
+.bv-box.hidden { opacity: 0; pointer-events: none; }
+.bv-box.s-ticked { border-color: #009ee3; background: rgba(0, 158, 227, 0.22); }
+.bv-box.k-points.s-ticked, .bv-box.k-label.s-ticked { border-color: #12805c; background: rgba(18, 128, 92, 0.22); }
+.bv-box.k-student.s-ticked { border-color: #6b7280; background: rgba(107, 114, 128, 0.18); }
+.bv-box.s-open, .bv-box.s-doubtful { border: 2px dashed #e0a100; background: rgba(255, 196, 0, 0.18); }
+.bv-box.c-student_mark, .bv-box.c-examiner_unclear, .bv-box.c-examiner_missing { outline: 2px solid #e07a00; outline-offset: 2px; }
+.bv-box.c-checked { outline: 2.5px solid #b42318; outline-offset: 2px; }
+.bv-box.unanswered { outline: 2px dotted #b42318; outline-offset: 2px; }
+.bv-box.dim { outline-color: transparent; }
+.bv-box.flash { animation: bv-flash 1.4s ease-out 2; }
+@keyframes bv-flash { 0% { box-shadow: 0 0 0 0 rgba(0, 158, 227, 0.9); } 100% { box-shadow: 0 0 0 14px rgba(0, 158, 227, 0); } }
+.bv-swatch { display: inline-block; width: 12px; height: 12px; border: 2px solid transparent; border-radius: 2px; flex: none; }
+.bv-swatch.s-ticked { border-color: #009ee3; background: rgba(0, 158, 227, 0.22); }
+.bv-swatch.k-points.s-ticked { border-color: #12805c; background: rgba(18, 128, 92, 0.22); }
+.bv-swatch.s-open { border: 2px dashed #e0a100; background: rgba(255, 196, 0, 0.18); }
+.bv-swatch.c-decided, .bv-swatch.c-student_mark, .bv-swatch.c-examiner_unclear, .bv-swatch.c-examiner_missing { border-color: #e07a00; }
+.bv-swatch.c-student_number { border-color: #6b7280; }
+.bv-swatch.c-checked { border-color: #b42318; border-width: 2.5px; }
+.bv-swatch.unanswered { border: 2px dotted #b42318; }

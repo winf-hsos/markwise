@@ -13,6 +13,10 @@ image crop in `Scans/crops`, and the examiner's decision goes into `Scans/decisi
 alone; every decision is also appended to `Scans/decisions.log`. Problems that no decision can solve (a page that
 belongs to no booklet, to another exam, or was scanned twice, a booklet with pages missing) are listed apart.
 
+Each page is also kept as it was read, straightened and upright, in `Scans/pages`, so that a person can look
+through a booklet with what was read drawn on it (:func:`booklet_view`), and correct a box that was read clearly
+but wrongly: such a correction is a decision like any other.
+
 Scans, crops and decisions hold personal data and stay in the exam folder, as the scans themselves do.
 """
 
@@ -41,6 +45,8 @@ READINGS = "readings.json"
 DECISIONS = "decisions.json"
 LOG = "decisions.log"
 CROPS = "crops"
+PAGES = "pages"  # each page as read, straightened and upright, to look through the booklets
+VIEW_PX_PER_MM = 5.0  # the pages to look at: sharp enough for handwriting, small enough to page through quickly
 VERSION = 1
 
 TICKED_STATE, EMPTY_STATE = "ticked", "empty"
@@ -261,19 +267,11 @@ def read_scan(exam: Exam, pdf: Path | str, progress=None) -> dict:
     layout = json.loads(lf.read_text(encoding="utf-8"))
     if layout.get("version", 1) < 2:
         raise ScanError("scan_old_print", "print the exam again: this print predates booklets that can be read")
-    booklets = {b["booklet"]: b for b in layout["booklets"]}
-    code = layout.get("exam") or exam_code(exam)
+    booklets, code, frame, layout_for = _reader(exam, lf, layout)
     folder = folder_of(exam)
     folder.mkdir(exist_ok=True)
     stored, digest = _copy_in(folder, pdf)
-    frame = page_layout(lf, 0, layout["booklets"][0]["variant"], student=False)  # marks and sizes only, no boxes
     lines = _answer_lines(exam, layout)
-
-    def layout_for(qr):
-        if not qr or qr.get("exam") != code or qr.get("bk") not in booklets or not qr.get("page", "").isdigit():
-            return None
-        info = booklets[qr["bk"]]
-        return page_layout(lf, int(qr["page"]), info["variant"], student=not info["personal"])
 
     data = readings(exam)
     pages = []
@@ -295,13 +293,74 @@ def read_scan(exam: Exam, pdf: Path | str, progress=None) -> dict:
         after = []
         if info is not None and int(result.qr["page"]) < layout["pages_per_booklet"]:
             after = page_layout(lf, int(result.qr["page"]) + 1, info["variant"], student=False).boxes
-        pages.append(_page_record(result, stored.name, info, folder / CROPS, boxes,
-                                  lines.get(info["variant"]) if info else None, after))
+        record = _page_record(result, stored.name, info, folder / CROPS, boxes,
+                              lines.get(info["variant"]) if info else None, after)
+        if info is not None and result.image is not None:
+            record["view"] = _save_view(result.image, folder, stored.name, index)
+        pages.append(record)
     data["sources"].append({"file": stored.name, "sha256": digest, "pages": count, "read_at": _now()})
     data["pages"].extend(pages)
     data["exam"] = code
     _save(folder / READINGS, data)
     return summary(exam)
+
+
+def _reader(exam: Exam, lf: Path, layout: dict):
+    """What reading a page of this print needs: the booklets by number, the exam's code, the frame of every page
+    (marks and sizes, no boxes) and the boxes of the page a page code names."""
+    booklets = {b["booklet"]: b for b in layout["booklets"]}
+    code = layout.get("exam") or exam_code(exam)
+    frame = page_layout(lf, 0, layout["booklets"][0]["variant"], student=False)
+
+    def layout_for(qr):
+        if not qr or qr.get("exam") != code or qr.get("bk") not in booklets or not qr.get("page", "").isdigit():
+            return None
+        info = booklets[qr["bk"]]
+        return page_layout(lf, int(qr["page"]), info["variant"], student=not info["personal"])
+
+    return booklets, code, frame, layout_for
+
+
+def _save_view(canvas: np.ndarray, folder: Path, source: str, index: int) -> str:
+    """The straightened page, smaller, as a JPEG in `Scans/pages`; its path relative to the scan folder."""
+    scale = VIEW_PX_PER_MM / CANVAS_PX_PER_MM
+    small = cv2.resize(canvas, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    name = f"{Path(source).stem}-{index + 1:04d}.jpg"
+    (folder / PAGES).mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(folder / PAGES / name), small, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return f"{PAGES}/{name}"
+
+
+def page_view(exam: Exam, booklet: str, page: int) -> Path:
+    """The image of a booklet page as it was read, straightened and upright. Pages read before the images were
+    kept (before 2026-12-21) are read once more from their PDF, which takes a moment, and then kept as well."""
+    folder = folder_of(exam)
+    data = readings(exam)
+    rec = next((r for r in data["pages"] if r.get("booklet") == booklet and r.get("page") == page
+                and r.get("exam") == data.get("exam")), None)
+    if rec is None:
+        raise ScanError("scan_page_unknown", f"page {page} of booklet {booklet} has not been read",
+                        booklet=booklet, page=page)
+    if rec.get("view") and (folder / rec["view"]).is_file():
+        return folder / rec["view"]
+    lf = layout_file(exam)
+    layout = json.loads(lf.read_text(encoding="utf-8"))
+    _, code, frame, layout_for = _reader(exam, lf, layout)
+    with pymupdf.open(folder / rec["source"]) as doc:
+        pix = doc[rec["index"]].get_pixmap(dpi=RENDER_DPI, colorspace=pymupdf.csGRAY, alpha=False)
+        gray = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.stride)[:, : pix.w].copy()
+    result = read_page_image(gray, frame, rec["index"], dpi=RENDER_DPI, keep_image=True, layout_for=layout_for,
+                             exams=(code,))
+    if result.image is None:
+        raise ScanError("scan_page_unreadable", "the page can no longer be straightened", booklet=booklet, page=page)
+    view = _save_view(result.image, folder, rec["source"], rec["index"])
+    # note it in the readings, as they are now (another page may have been noted meanwhile)
+    data = readings(exam)
+    for r in data["pages"]:
+        if r["source"] == rec["source"] and r["index"] == rec["index"]:
+            r["view"] = view
+    _save(folder / READINGS, data)
+    return folder / view
 
 
 def _answer_lines(exam: Exam, layout: dict) -> dict[int, dict[int, int]]:
@@ -352,6 +411,16 @@ class Case:
     crop: str | None = None
     crop_before: str | None = None  # a free-text answer's first lines on the page before, if it began there
     decided: dict | None = None
+    # whose mark it is about and what is wrong with it: a student's box that is unclear ("student_mark"), the
+    # student number ("student_number"), an examiner's strip or row with nothing ticked ("examiner_missing") or
+    # with an unclear or more than one tick ("examiner_unclear"), or a box read clearly that a person corrected
+    # while looking through the booklet ("checked")
+    category: str = ""
+
+    def __post_init__(self):
+        if not self.category:
+            self.category = {"box": "student_mark", "student": "student_number"}.get(self.kind) or (
+                "examiner_missing" if not self.reading else "examiner_unclear")
 
 
 @dataclass
@@ -367,6 +436,8 @@ class Booklet:
     labels: dict[int, dict[str, float | None]] = field(default_factory=dict)  # exam question -> marker -> 1, 0.5, 0
     open: int = 0  # cases still to decide
     missing_pages: list[int] = field(default_factory=list)
+    # choice questions with no box ticked once the cases are decided: unlikely, since guessing never costs
+    unanswered: list[dict] = field(default_factory=list)
 
 
 def _match_listed(result: list[Booklet], cases: list[Case], listed: list, student_page: dict[str, dict],
@@ -396,6 +467,14 @@ def _match_listed(result: list[Booklet], cases: list[Case], listed: list, studen
         person = by_number.get(b.student_number or "")
         if person:
             b.name = person.name or person.last_name
+
+
+def _answer_box(exam: Exam, key: str) -> bool:
+    """Whether `key` names a student's answer box on a page read for this exam, which a person may correct."""
+    booklet, _, box_id = key.partition("/")
+    data = readings(exam)
+    return any(r.get("booklet") == booklet and r.get("exam") == data.get("exam")
+               and r["boxes"].get(box_id, {}).get("kind") == "answer" for r in data["pages"])
 
 
 def _case_from(key: str, kind: str, rec: dict, **kw) -> Case:
@@ -457,6 +536,7 @@ def summary(exam: Exam) -> dict:
             b.student_number, b.name = person.student_number, person.name or person.last_name
         strips: dict[int, dict] = {}
         marked: dict[tuple[int, str], dict] = {}  # labelling questions: (printed number, marker) -> boxes
+        choice: dict[int, dict] = {}  # choice questions: printed number -> the page, and whether a case is open
         for rec in recs:
             for box_id, box in rec["boxes"].items():
                 if box["kind"] == "answer":
@@ -466,13 +546,20 @@ def summary(exam: Exam) -> dict:
                         continue
                     option = questions[number]["options"].get(box["option"], box["option"])
                     state = box["state"]
+                    key = f"{bk}/{box_id}"
+                    made = decided.get(key)
+                    seen_q = choice.setdefault(number, {"page": rec["page"], "open": False})
                     if state == DOUBTFUL:
-                        key = f"{bk}/{box_id}"
-                        made = decided.get(key)
                         cases.append(_case_from(key, "box", rec, question=number, exam_question=target,
                                                 option=box["option"], reason=box["reason"], reading=state,
                                                 crop=rec["crops"].get(f"answer:{number}"), decided=made))
                         state = made["state"] if made else None
+                        seen_q["open"] |= made is None
+                    elif made:  # read clearly, and corrected by a person looking through the booklet
+                        cases.append(_case_from(key, "box", rec, question=number, exam_question=target,
+                                                option=box["option"], reason="checked", reading=state,
+                                                decided=made, category="checked"))
+                        state = made["state"]
                     chosen = b.answers.setdefault(target, [])
                     if state == TICKED_STATE and option not in chosen:
                         chosen.append(option)
@@ -526,6 +613,10 @@ def summary(exam: Exam) -> dict:
                                     reading=",".join(m for m in ("r", "h", "w") if m in ticked),
                                     crop=row["rec"]["crops"].get(f"label:{number}:{lid}"), decided=made))
             b.labels.setdefault(target, {})[lid] = float(made["value"]) if made else None
+        for number, q in sorted(choice.items()):
+            target = place.get(number)
+            if target is not None and not q["open"] and not b.answers.get(target):
+                b.unanswered.append({"question": number, "exam_question": target, "page": q["page"]})
         result.append(b)
 
     if listed:
@@ -598,7 +689,7 @@ def decide(exam: Exam, key: str, value, by: str = "") -> dict:
             raise ScanError("decision_points_invalid", f"points are whole or half and not negative: {value!r}")
         entry = {"value": points}
     known = {c["key"] for c in summary(exam)["cases"]}
-    if key not in known:
+    if key not in known and not (kind == "box" and _answer_box(exam, key)):
         raise ScanError("decision_unknown", f"there is no doubtful case {key}", key=key)
     folder = folder_of(exam)
     made = decisions(exam)
@@ -610,3 +701,71 @@ def decide(exam: Exam, key: str, value, by: str = "") -> dict:
     with open(folder / LOG, "a", encoding="utf-8") as log:
         log.write(json.dumps({"key": key, "decision": entry, "by": by, "at": _now()}, ensure_ascii=False) + "\n")
     return summary(exam)
+
+
+# --- looking through a booklet -------------------------------------------------------------------
+
+
+def booklet_view(exam: Exam, booklet: str) -> dict:
+    """A booklet page by page as it was read, for looking through it: every box with where it stands on the page
+    image, what the scan read, what counts after the decisions, and the case it belongs to, if any. Positions are
+    in mm on the image (the mark system with the canvas margin), and each page gives the image's size in mm."""
+    s = summary(exam)
+    b = next((x for x in s["booklets"] if x["booklet"] == booklet), None)
+    if b is None:
+        raise ScanError("scan_booklet_unknown", f"booklet {booklet} has not been read", booklet=booklet)
+    lf = layout_file(exam)
+    layout = json.loads(lf.read_text(encoding="utf-8"))
+    variant = layout["variants"][str(b["variant"])]
+    exam_ids = [(q.pool, q.id) for q in exam.questions]
+    place = {q["number"]: exam_ids.index((q["pool"], q["id"])) + 1 for q in variant["questions"]
+             if (q["pool"], q["id"]) in exam_ids}
+    cases = {c["key"]: c for c in s["cases"] if c["booklet"] == booklet}
+    data = readings(exam)
+    recs: dict[int, dict] = {}
+    for r in data["pages"]:  # the first reading of each page counts, as in `summary`
+        if r.get("booklet") == booklet and r.get("exam") == data.get("exam") and r.get("page") is not None:
+            recs.setdefault(r["page"], r)
+    frame = page_layout(lf, 0, b["variant"], student=False)
+    width = frame.width + 2 * CANVAS_MARGIN_MM
+    height = frame.height + 2 * CANVAS_MARGIN_MM
+    unanswered = {u["question"] for u in b["unanswered"]}
+    pages = []
+    for n in range(1, int(layout.get("pages_per_booklet") or 0) + 1):
+        rec = recs.get(n)
+        if rec is None:
+            pages.append({"page": n, "missing": True, "boxes": []})
+            continue
+        specs = {spec.id: spec for spec in page_layout(lf, n, b["variant"], student=not b["personal"]).boxes}
+        boxes = []
+        for box_id, box in rec["boxes"].items():
+            spec = specs.get(box_id)
+            if spec is None:
+                continue
+            number = box["question"]
+            if box["kind"] == "answer":
+                key = f"{booklet}/{box_id}"
+            elif box["kind"] == "points":
+                key = f"{booklet}/points:{number}"
+            elif box["kind"] == "label":
+                key = f"{booklet}/label:{number}:{str(box['option']).split(':')[0]}"
+            else:
+                key = f"{booklet}/student"
+            case = cases.get(key)
+            state = box["state"]
+            if box["kind"] == "answer" and case and case["decided"]:
+                state = case["decided"]["state"]
+            elif state == DOUBTFUL and not (case and case["decided"]):
+                state = "open"
+            boxes.append({
+                "id": box_id, "kind": box["kind"], "x": spec.x + CANVAS_MARGIN_MM, "y": spec.y + CANVAS_MARGIN_MM,
+                "size": spec.size, "question": number, "exam_question": place.get(number),
+                "option": box["option"], "digit": box.get("digit"), "digit_position": box.get("digit_position"),
+                "read": box["state"], "reason": box["reason"],
+                "state": state, "case": key if case else None,
+                "category": case["category"] if case else None, "decided": bool(case and case["decided"]),
+                "unanswered": box["kind"] == "answer" and number in unanswered,
+            })
+        pages.append({"page": n, "missing": False, "boxes": boxes, "width": width, "height": height})
+    return {"booklet": booklet, "name": b["name"], "student_number": b["student_number"], "variant": b["variant"],
+            "pages": pages, "unanswered": b["unanswered"], "open": b["open"]}

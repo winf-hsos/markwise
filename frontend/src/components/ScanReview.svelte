@@ -1,5 +1,6 @@
 <script>
   import { onDestroy, tick } from "svelte";
+  import BookletViewer from "./BookletViewer.svelte";
   import Icon from "./Icon.svelte";
   import InlineText from "./InlineText.svelte";
   import { afterUndo } from "../lib/undo.svelte.js";
@@ -18,6 +19,8 @@
   let progress = $state(null);
   let path = $state("");
   let showDecided = $state(false);
+  let mode = $state("cases"); // the doubtful cases one by one, or the booklets page by page
+  let jump = $state(null); // a case to show in its booklet
   let index = $state(0);
   let crops = $state({});
   let entry = $state("");
@@ -115,7 +118,7 @@
   }
 
   function keys(event) {
-    if (!active || !current || reading || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!active || mode !== "cases" || !current || reading || event.ctrlKey || event.altKey || event.metaKey) return;
     const typing = event.target.closest?.("input, textarea, select");
     if (event.key === "ArrowRight" || (event.key === "Enter" && !typing && current.decided)) { move(1); event.preventDefault(); return; }
     if (event.key === "ArrowLeft") { move(-1); event.preventDefault(); return; }
@@ -217,12 +220,21 @@
       <span class:warn-text={summary.open > 0}><b>{summary.open}</b> {t("scans.open")}</span>
       {#if summary.problems.length}<span class="tag red">{t("scans.problems", { n: summary.problems.length })}</span>{/if}
       <span class="spacer"></span>
-      <label class="check-line"><input type="checkbox" bind:checked={showDecided} onchange={() => (index = 0)} />{t("scans.showDecided")}</label>
+      <div class="seg" role="group" data-tour="scans-mode">
+        <button type="button" class:on={mode === "cases"} onclick={() => (mode = "cases")}>{t("scans.cases")}</button>
+        <button type="button" class:on={mode === "booklets"} onclick={() => (mode = "booklets")}>{t("bv.booklets")}</button>
+      </div>
+      {#if mode === "cases"}
+        <label class="check-line"><input type="checkbox" bind:checked={showDecided} onchange={() => (index = 0)} />{t("scans.showDecided")}</label>
+      {/if}
       {#if summary.booklets.length}
         <a class="btn ghost btn-small" href="#/results"><Icon name="chart" />{t("flow.toResults")}</a>
       {/if}
     </div>
 
+    {#if mode === "booklets"}
+      <BookletViewer {exam} {summary} {jump} ondecided={(next) => (summary = next)} />
+    {:else}
     <div class="scan-split">
       <section class="scan-case" aria-label={t("scans.cases")} data-tour="scans-cases">
         {#if current}
@@ -232,6 +244,8 @@
             <button class="icon-btn flip" aria-label={t("scans.next")} title={t("scans.next")} disabled={index >= cases.length - 1} onclick={() => move(1)}><Icon name="back" /></button>
             <span class="spacer"></span>
             {#if current.decided}<span class="tag ok"><Icon name="check" />{decisionText(current)}</span>{/if}
+            <button class="icon-btn" aria-label={t("bv.showInBooklet")} title={t("bv.showInBooklet")}
+              onclick={() => { jump = { booklet: current.booklet, page: current.page, key: current.key }; mode = "booklets"; }}><Icon name="eye" /></button>
           </div>
           <h3>{caseTitle(current)}</h3>
           <p class="hint">{caseWhy(current)}</p>
@@ -325,5 +339,6 @@
         </ul>
       </aside>
     </div>
+    {/if}
   {/if}
 </div>
