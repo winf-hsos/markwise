@@ -526,7 +526,8 @@ def _label_rows(item: Item, words: dict) -> str:
             f"align: bottom, row-gutter: 1.5mm, {', '.join(rows)}))\n")
 
 
-ANSWER_LINE = "block(width: 100%, height: 8mm, above: 0mm, below: 0mm, breakable: false, stroke: (bottom: 0.4pt + luma(70%)))"
+ANSWER_LINE_MM = 8  # height of one line of a free-text answer
+ANSWER_LINE = f"block(width: 100%, height: {ANSWER_LINE_MM}mm, above: 0mm, below: 0mm, breakable: false, stroke: (bottom: 0.4pt + luma(70%)))"
 KEEP_LINES = 2  # lines of an answer area that stay together at either side of a page break
 STRIP_GAP = 4  # mm between the last answer line and the examiners' strip, so that the two stand apart clearly
 
@@ -1043,7 +1044,9 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
             "variants": {str(v): {
                 "pages": scanned.lengths[v], "boxes": _layout_boxes(scanned.boxes[v]),
                 "questions": [{"number": place + 1, "pool": exam.questions[index].pool, "id": exam.questions[index].id,
-                               "points": exam.questions[index].points, "options": variants[v].letters(place)}
+                               "points": exam.questions[index].points, "options": variants[v].letters(place),
+                               # the lines of a free-text answer, so that the scan can show the whole answer area
+                               **({"lines": items[index].lines} if items[index].type == "free_text" else {})}
                               for place, index in enumerate(variants[v].order)],
             } for v in used},
         }

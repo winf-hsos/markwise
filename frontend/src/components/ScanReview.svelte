@@ -42,8 +42,10 @@
 
   $effect(() => {
     const c = current;
-    if (!c?.crop || crops[c.crop]) return;
-    call("scan_crop", exam.path, c.crop).then((url) => (crops = { ...crops, [c.crop]: url })).catch(() => {});
+    for (const name of [c?.crop_before, c?.crop]) {
+      if (!name || crops[name]) continue;
+      call("scan_crop", exam.path, name).then((url) => (crops = { ...crops, [name]: url })).catch(() => {});
+    }
   });
 
   $effect(() => {
@@ -238,7 +240,11 @@
           </div>
           <h3>{caseTitle(current)}</h3>
           <p class="hint">{caseWhy(current)}</p>
-          <div class="case-crop">
+          <!-- a free-text answer shows its whole answer area, begun on the page before if it did -->
+          <div class="case-crop" class:area={current.kind === "points"}>
+            {#if current.crop_before && crops[current.crop_before]}
+              <img src={crops[current.crop_before]} alt={caseTitle(current)} />
+            {/if}
             {#if current.crop && crops[current.crop]}<img src={crops[current.crop]} alt={caseTitle(current)} />
             {:else if current.crop}<div class="spinner"></div>{/if}
           </div>

@@ -30,8 +30,9 @@ import numpy as np
 import pymupdf
 
 from . import participants as participant_list
-from .booklet import FILES, LAYOUT_FILE, exam_code, page_layout
+from .booklet import ANSWER_LINE_MM, FILES, LAYOUT_FILE, PARAMS, SCAN_BOTTOM, SCAN_TOP, STRIP_GAP, exam_code, items_of, page_layout
 from .exam import Exam
+from .module import Module
 from .scan.model import DOUBTFUL, TICKED, PageResult
 from .scan.reader import CANVAS_MARGIN_MM, CANVAS_PX_PER_MM, RENDER_DPI, pdf_page_images, read_page_image
 
@@ -146,7 +147,30 @@ def _crop(canvas: np.ndarray, bounds, marks, path: Path, pad: tuple[float, float
     cv2.imwrite(str(path), image)
 
 
-def _page_record(result: PageResult, source: str, booklet_info: dict | None, crops: Path, layout_boxes) -> dict:
+# The body of a booklet page in the reader's mark system (page coordinates less the top-left mark's centre), and
+# how far a point strip reaches above its boxes: the label above the boxes and the strip's inset.
+_ORIGIN = PARAMS.mark_centres_page[0]
+BODY_LEFT, BODY_RIGHT = 22 - _ORIGIN[0], PARAMS.page_width - 22 - _ORIGIN[0]
+BODY_TOP, BODY_BOTTOM = SCAN_TOP - _ORIGIN[1], PARAMS.page_height - SCAN_BOTTOM - _ORIGIN[1]
+STRIP_ABOVE = 7.5
+
+
+def _area_top(strip_specs, lines: int) -> float:
+    """Where the answer lines above a point strip begin, in the mark system; above BODY_TOP when the answer began
+    on the page before."""
+    return min(s.y - s.size / 2 for s in strip_specs) - STRIP_ABOVE - STRIP_GAP - lines * ANSWER_LINE_MM
+
+
+def _strips(layout_boxes) -> dict[int, list]:
+    strips: dict[int, list] = {}
+    for spec in layout_boxes:
+        if spec.kind == "points":
+            strips.setdefault(spec.question, []).append(spec)
+    return strips
+
+
+def _page_record(result: PageResult, source: str, booklet_info: dict | None, crops: Path, layout_boxes,
+                 lines: dict[int, int] | None = None, next_boxes=()) -> dict:
     qr = result.qr or {}
     record = {
         "source": source, "index": result.page_index, "exam": qr.get("exam"), "booklet": qr.get("bk"),
@@ -178,11 +202,26 @@ def _page_record(result: PageResult, source: str, booklet_info: dict | None, cro
             continue
         name = f"{stem}-{'q' if kind == 'answer' else 'p'}{number}.png"
         marks = [(b.x, b.y, s.size) for s, b in zip(specs, readings_) if b.state == DOUBTFUL]
-        # an answer wide enough to the right for the options' text, which may matter to judge a correction; the
-        # point strip at the right margin with its label to the left
-        pad = (8, 8, 90, 4) if kind == "answer" else (40, 6, 6, 6)
-        _crop(result.image, _box_bounds(specs), marks, crops / name, pad=pad)
+        if kind == "answer":
+            # wide enough to the right for the options' text, which may matter to judge a correction
+            _crop(result.image, _box_bounds(specs), marks, crops / name, pad=(8, 8, 90, 4))
+        else:
+            # the handwritten answer above the strip as well, so that it can be marked on the screen (Nicolas,
+            # 2026-12-21); from the top of the page when the answer began on the page before
+            x0, _, _, y1 = _box_bounds(specs)
+            top = max(_area_top(specs, (lines or {}).get(number, 8)) - 2, BODY_TOP - 2)
+            _crop(result.image, (BODY_LEFT, top, BODY_RIGHT, y1), marks, crops / name, pad=(2, 0, 2, 3))
         record["crops"][f"{kind}:{number}"] = f"{CROPS}/{name}"
+    # An answer that begins at the foot of this page and ends above a point strip on the next: its first lines.
+    for number, specs in _strips(next_boxes).items():
+        overhang = BODY_TOP - _area_top(specs, (lines or {}).get(number, 8))
+        if overhang <= 0:
+            continue
+        name = f"{stem}-p{number}-before.png"
+        # Typst may leave up to a line free at the foot of the page, so one more line, and the end of the question
+        _crop(result.image, (BODY_LEFT, BODY_BOTTOM - overhang - ANSWER_LINE_MM - 4, BODY_RIGHT, BODY_BOTTOM), [],
+              crops / name, pad=(2, 0, 2, 2))
+        record["crops"][f"continued:{number}"] = f"{CROPS}/{name}"
     # Labelling questions: one crop per marker whose row is not exactly one clear tick, with the written term.
     rows: dict[tuple[int, str], list] = {}
     for spec in layout_boxes:
@@ -222,6 +261,7 @@ def read_scan(exam: Exam, pdf: Path | str, progress=None) -> dict:
     folder.mkdir(exist_ok=True)
     stored, digest = _copy_in(folder, pdf)
     frame = page_layout(lf, 0, layout["booklets"][0]["variant"], student=False)  # marks and sizes only, no boxes
+    lines = _answer_lines(exam, layout)
 
     def layout_for(qr):
         if not qr or qr.get("exam") != code or qr.get("bk") not in booklets or not qr.get("page", "").isdigit():
@@ -246,12 +286,34 @@ def read_scan(exam: Exam, pdf: Path | str, progress=None) -> dict:
                                  exams=(code,))
         info = booklets.get((result.qr or {}).get("bk")) if (result.qr or {}).get("exam") == code else None
         boxes = chosen["layout"].boxes if chosen.get("layout") else []
-        pages.append(_page_record(result, stored.name, info, folder / CROPS, boxes))
+        after = []
+        if info is not None and int(result.qr["page"]) < layout["pages_per_booklet"]:
+            after = page_layout(lf, int(result.qr["page"]) + 1, info["variant"], student=False).boxes
+        pages.append(_page_record(result, stored.name, info, folder / CROPS, boxes,
+                                  lines.get(info["variant"]) if info else None, after))
     data["sources"].append({"file": stored.name, "sha256": digest, "pages": count, "read_at": _now()})
     data["pages"].extend(pages)
     data["exam"] = code
     _save(folder / READINGS, data)
     return summary(exam)
+
+
+def _answer_lines(exam: Exam, layout: dict) -> dict[int, dict[int, int]]:
+    """Per variant the answer lines of each free-text question by its printed number: from the layout, or for
+    prints before 2026-12-21 from the pool as it is now."""
+    known: dict[tuple[str, str], int] | None = None
+    out: dict[int, dict[int, int]] = {}
+    for v, variant in layout.get("variants", {}).items():
+        out[int(v)] = {}
+        for q in variant.get("questions", []):
+            if "lines" not in q and known is None:
+                try:
+                    items = items_of(exam, Module.around(exam.root), strict=False)
+                    known = {(e.pool, e.id): i.lines for e, i in zip(exam.questions, items)}
+                except Exception:  # noqa: BLE001 - a pool out of reach only costs the crop its exact height
+                    known = {}
+            out[int(v)][q["number"]] = q.get("lines") or (known or {}).get((q["pool"], q["id"]), 8)
+    return out
 
 
 def remove_scan(exam: Exam, file: str) -> dict:
@@ -282,6 +344,7 @@ class Case:
     reason: str | None = None
     reading: str | None = None  # what the scan read: "doubtful" or the unclear student number
     crop: str | None = None
+    crop_before: str | None = None  # a free-text answer's first lines on the page before, if it began there
     decided: dict | None = None
 
 
@@ -437,9 +500,11 @@ def summary(exam: Exam) -> dict:
                 continue
             key = f"{bk}/points:{number}"
             made = decided.get(key)
+            before = next((r["crops"].get(f"continued:{number}") for r in recs
+                           if r["page"] == strip["rec"]["page"] - 1), None)
             cases.append(_case_from(key, "points", strip["rec"], question=number, exam_question=target,
                                     reading=",".join(sorted(ticked)) or "", crop=strip["rec"]["crops"].get(f"points:{number}"),
-                                    decided=made))
+                                    crop_before=before, decided=made))
             b.points[target] = float(made["value"]) if made else None
         for (number, lid), row in marked.items():
             target = place.get(number)

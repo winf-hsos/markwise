@@ -287,3 +287,43 @@ def test_short_options_stand_in_two_columns_and_are_read_there(tmp_path):
     assert columns == {1: 2, 2: 1} and rows == {1: 2, 2: 4}
     result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
     assert result["problems"] == [] and result["booklets"][0]["answers"] == {1: ["d"], 2: ["d"]}
+
+
+def _crop_size(exam, crop):
+    image = cv2.imread(str(scans.folder_of(exam) / crop), cv2.IMREAD_GRAYSCALE)
+    return image.shape[1] / scans.CANVAS_PX_PER_MM, image.shape[0] / scans.CANVAS_PX_PER_MM  # mm
+
+
+def test_an_unmarked_answer_shows_its_whole_answer_area(exam, tmp_path):
+    """Nicolas, 2026-12-21: to mark a free-text answer on the screen, the case shows the written answer, not
+    only the strip; four lines of 8 mm and the strip, as wide as the text of the page."""
+    def mark(img, layout, box, info, page):
+        if box.kind != "points":
+            a_everywhere(img, layout, box, info, page)
+
+    images, data = filled_in(exam, mark, booklets=1)
+    assert all(q.get("lines") == 4 for q in data["variants"]["0"]["questions"] if q["id"] != "co-002")
+    result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    case = next(c for c in result["cases"] if c["kind"] == "points")
+    width, height = _crop_size(exam, case["crop"])
+    assert width > 160 and 4 * 8 + 10 < height < 4 * 8 + 30
+    assert case["crop_before"] is None
+
+
+def test_an_answer_begun_on_the_page_before_shows_its_first_lines_too(exam, tmp_path):
+    module = Module.around(exam.root)
+    task = module.open_pools()[0].find(exam.questions[1].id)
+    task.data["lines"] = 40
+    task.save()
+
+    def mark(img, layout, box, info, page):
+        if box.kind != "points":
+            a_everywhere(img, layout, box, info, page)
+
+    images, _ = filled_in(exam, mark, booklets=1)
+    result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
+    case = next(c for c in result["cases"] if c["kind"] == "points")
+    assert case["crop_before"] and case["crop_before"] != case["crop"]
+    _, before = _crop_size(exam, case["crop_before"])
+    _, after = _crop_size(exam, case["crop"])
+    assert before > 2 * 8 and after > 2 * 8 and before + after > 40 * 8  # all forty lines, on two pages
