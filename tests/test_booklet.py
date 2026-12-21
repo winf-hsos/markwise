@@ -147,6 +147,24 @@ def test_each_booklet_can_also_go_into_a_file_of_its_own(exam):
     assert printed.singles is None and not (printed.folder / "Single booklets").exists()
 
 
+def test_a_held_empty_folder_of_single_booklets_does_not_stop_printing(exam, monkeypatch):
+    """OneDrive or an Explorer window may hold the emptied folder; printing goes on (Nicolas, 2026-12-21)."""
+    exam.booklet_files = True
+    exam.save()
+    booklet.print_exam(exam, booklets=2)
+
+    def held(self):
+        raise PermissionError(13, "Access is denied", str(self))
+    monkeypatch.setattr(type(exam.root), "rmdir", held)
+    printed = booklet.print_exam(exam, booklets=2)  # the folder stays and is filled again
+    assert sorted(p.name for p in printed.singles.iterdir()) == ["Booklet 001.pdf", "Booklet 002.pdf"]
+    exam.booklet_files = False
+    exam.save()
+    printed = booklet.print_exam(exam, booklets=2)  # switched off, the empty folder may stay where it is held
+    assert (printed.folder / "Exam booklet with answers.pdf").is_file()
+    assert not list((printed.folder / "Single booklets").glob("*.pdf"))
+
+
 def test_nothing_printed_names_the_tool(exam):
     """The papers name the exam, never the program that printed them (Nicolas, 2026-12-21)."""
     for answers in ("inline", "sheet"):

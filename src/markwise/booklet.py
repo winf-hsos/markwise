@@ -1061,8 +1061,11 @@ def print_exam(exam: Exam, module: Module | None = None, booklets: int = 1) -> P
         if apart.is_dir():
             for old in apart.glob("*.pdf"):
                 old.unlink()
-            if not any(apart.iterdir()):
-                apart.rmdir()
+            if not singles and not any(apart.iterdir()):
+                try:
+                    apart.rmdir()
+                except OSError:  # OneDrive or an open Explorer window may hold the empty folder for a moment
+                    pass
         for name, data in output.items():
             (folder / name).write_bytes(data)
         if singles:
