@@ -84,6 +84,7 @@ WORDS = {
         "also": "auch",
         "sheet_note": "Kreuzen Sie Ihre Antworten auf dem Antwortbogen an. Nur der Antwortbogen wird bewertet.",
         "inline_note": "Kreuzen Sie Ihre Antworten direkt unter den Fragen an. Bitte trennen Sie keine Seiten heraus.",
+        "name_note": "In Druckschrift: Nachname, Vorname",
         "student_note": "Tragen Sie Ihre Matrikelnummer oben in die Felder ein, ganz links beginnend, und kreuzen "
                         "Sie darunter in jeder Spalte die passende Ziffer an. Ist Ihre Nummer kürzer, bleiben die "
                         "Spalten rechts leer.",
@@ -124,6 +125,7 @@ WORDS = {
         "also": "also",
         "sheet_note": "Tick your answers on the answer sheet. Only the answer sheet is marked.",
         "inline_note": "Tick your answers right below the questions. Please do not tear out any pages.",
+        "name_note": "In block letters: last name, first name",
         "student_note": "Write your student number into the fields at the top, starting at the far left, and tick "
                         "the matching digit in each column below. If your number is shorter, leave the columns on the "
                         "right empty.",
@@ -698,6 +700,9 @@ def _scanned_page_setup(exam_code: str, words: dict, title: str) -> str:
     grid.append(f"place(top + left, dx: 84mm, dy: 28mm, grid(columns: (auto, 60mm), column-gutter: 2mm, "
                 f"align(bottom, text(size: 9pt, weight: \"bold\", {_s(words['name'] + ':')})), "
                 "block(width: 100%, height: 7mm, stroke: (bottom: 0.5pt))))")
+    # how to write the name, so that it can be read, by a person and by a machine (Nicolas, 2026-12-21)
+    grid.append(f"place(top + left, dx: 84mm, dy: 35.8mm, block(width: 72mm, align(right, text(size: 7.5pt, "
+                f"fill: luma(35%), {_s(words['name_note'])}))))")
     grid.append(f"place(top + left, dx: 84mm, dy: 42mm, block(width: 74mm, text(size: 8.5pt, {_s(words['student_note'])})))")
     person = (f"place(top + left, dx: 22mm, dy: 27mm, block(width: 136mm, grid(columns: (auto, 1fr), column-gutter: 4mm, "
               f"row-gutter: 3mm, text(size: 9pt, fill: luma(30%), {_s(words['name'])}), "

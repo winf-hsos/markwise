@@ -389,6 +389,15 @@ def test_the_cover_says_how_the_kinds_of_question_in_the_exam_are_scored(exam):
         assert words["score_single"] in text and "Multiple choice" not in text
 
 
+def test_an_anonymous_cover_asks_for_the_name_in_block_letters_last_name_first(exam):
+    """So that the examiners can read the name and a machine could too (Nicolas, 2026-12-21)."""
+    with pymupdf.open(stream=booklet.preview_exam(exam), filetype="pdf") as doc:
+        page = doc[0]
+        note = page.search_for(booklet.WORDS["en"]["name_note"])
+        line = page.search_for("Name:")
+    assert note and line and 0 < note[0].y0 - line[0].y1 < 30  # right below the name line
+
+
 def test_an_answer_area_never_runs_on_with_fewer_than_two_lines(tmp_path):
     """Where the lines of a free-text answer run on to the next page, at least two of them go there with the
     examiners' strip, never the strip alone or a single line (Nicolas, 2026-12-16)."""
