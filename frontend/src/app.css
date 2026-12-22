@@ -1399,7 +1399,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .rate-bar > span.flag { background: var(--amber); }
 .chart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }
 .chart-card { margin: 0; position: relative; border: 1px solid var(--line-soft); border-radius: var(--radius-l); background: #fff; padding: 6px; }
-.chart-tools { display: flex; justify-content: flex-end; gap: 4px; padding: 2px 2px 0; }
+.chart-tools { display: flex; justify-content: flex-end; gap: 6px; padding: 6px 6px 12px; }
 .chart-tools .btn { background: rgba(255, 255, 255, 0.94); box-shadow: 0 0 0 1px var(--line); }
 .chart-area { position: relative; }
 .chart-area svg { display: block; width: 100%; height: auto; }
