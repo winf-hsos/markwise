@@ -875,9 +875,23 @@ def cmd_exam_grade(args) -> int:
     exam = Exam.open(args.exam)
     try:
         if args.strike is not None or args.unstrike is not None:
-            result = grading.strike(exam, args.strike or args.unstrike, args.strike is not None, by=args.by or "")
-        else:
-            result = grading.grade(exam)
+            grading.strike(exam, args.strike or args.unstrike, args.strike is not None, by=args.by or "")
+        if args.default_key:
+            grading.set_key(exam, None, by=args.by or "")
+        elif args.pass_share is not None or args.mean_less is not None or args.steps:
+            key = grading.key_of(exam).to_dict()
+            if args.pass_share is not None:
+                key["pass_share"] = args.pass_share
+            if args.mean_less is not None:
+                key["mean_less"] = None if args.mean_less == "off" else args.mean_less
+            if args.steps:
+                values = args.steps.split(",")
+                if len(values) != len(key["steps"]):
+                    raise ValueError(f"--steps takes {len(key['steps'])} percentages, for the grades "
+                                     f"{', '.join(key['steps'])}")
+                key["steps"] = dict(zip(key["steps"], values))
+            grading.set_key(exam, key, by=args.by or "")
+        result = grading.grade(exam)
         written = grading.write_results(exam) if args.write else None
     except grading.GradingError as exc:
         raise ValueError(str(exc)) from None
@@ -887,9 +901,15 @@ def cmd_exam_grade(args) -> int:
     if not result["final"]:
         open_ = {k: v for k, v in result["pending"].items() if v}
         print(f"PROVISIONAL: {', '.join(f'{k} {v}' for k, v in open_.items()) or 'notes from the scans'}")
+    key = result["key"]
+    by_mean = "" if key["mean_less"] is None else (f", {100 - key['mean_less']:g} % of the mean "
+                                                  f"{result['pass_by_mean']:g}")
     print(f"{result['participants']} participants, maximum {result['maximum']:g} points, mean {result['mean']:g}, "
-          f"pass mark {result['pass_mark']:g} (60 % of the maximum {result['pass_by_share']:g}, "
-          f"80 % of the mean {result['pass_by_mean']:g}), passed {result['passed']}")
+          f"pass mark {result['pass_mark']:g} ({key['pass_share']:g} % of the maximum {result['pass_by_share']:g}"
+          f"{by_mean}), passed {result['passed']}")
+    if key["own"]:
+        print("the exam's own grading key, not that of section 5 (3) AT: "
+              + ", ".join(f"{g} from {t:g} %" for g, t in key["steps"].items()))
     if result["struck"]:
         print(f"struck: {', '.join(str(n) for n in result['struck'])}")
     for a in result["analysis"]:
@@ -1260,7 +1280,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("exam")
     p.add_argument("--strike", type=int, metavar="N", help="strike question N as faulty, for everybody (letter d)")
     p.add_argument("--unstrike", type=int, metavar="N", help="count question N again")
-    p.add_argument("--by", help="who struck, for the log")
+    p.add_argument("--pass-share", type=float, metavar="PERCENT", help="pass mark in per cent of the maximum")
+    p.add_argument("--mean-less", metavar="PERCENT|off",
+                   help="also passed when at most this many per cent below the mean, or off")
+    p.add_argument("--steps", metavar="P,P,...",
+                   help="from which per cent of the points above the pass mark the grades 1.0, 1.3, ... 3.7 start")
+    p.add_argument("--default-key", action="store_true", help="pass mark and grade steps of the regulations again")
+    p.add_argument("--by", help="who struck or set the key, for the log")
     p.add_argument("--write", action="store_true", help="write the results workbook into the exam folder")
     p.set_defaults(func=cmd_exam_grade)
     p = exam.add_parser("settings", parents=[common], help="duration, shuffling, spare booklets and examiners")

@@ -1,4 +1,5 @@
 <script>
+  import GradingKeyDialog from "./GradingKeyDialog.svelte";
   import Icon from "./Icon.svelte";
   import ResultChart from "./ResultChart.svelte";
   import SortTable from "./SortTable.svelte";
@@ -18,6 +19,7 @@
   let busy = $state(false);
   let error = $state("");
   let tab = $state("overview");
+  let keyOpen = $state(false);
 
   afterUndo(() => load()); // a step back or forward may have changed what this shows
 
@@ -37,6 +39,8 @@
 
   const TABS = ["overview", "grades", "matrix", "analysis", "charts"];
   const num = (v, digits = 2) => (v === null || v === undefined ? "–" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits }));
+  const markWhy = $derived(!result ? "" : [t("results.markShare", { percent: num(result.key.pass_share), points: num(result.pass_by_share) })]
+    .concat(result.key.mean_less === null ? [] : [t("results.markMean", { percent: num(100 - result.key.mean_less), points: num(result.pass_by_mean) })]).join(" · "));
   const grade = (g) => Number(g).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const rate = (r) => (r === null || r === undefined ? "–" : `${Math.round(r * 100)} %`);
   const pending = $derived(result ? Object.entries(result.pending).filter(([, n]) => n > 0) : []);
@@ -160,7 +164,10 @@
       <p>{t("results.none")}</p>
       {#if result.old_print}<p class="form-error" role="alert">{t("results.oldPrint")}</p>
       {:else}<p class="hint">{t("results.noneHint")}</p>{/if}
-      <a class="btn ghost" href="#/scans"><Icon name="upload" />{t("results.toScans")}</a>
+      <div class="empty-actions">
+        <a class="btn ghost" href="#/scans"><Icon name="upload" />{t("results.toScans")}</a>
+        <button class="btn ghost" type="button" onclick={() => (keyOpen = true)}><Icon name="settings" />{t("key.button")}</button>
+      </div>
     </div>
   {:else if result}
     {#if !result.final}
@@ -181,6 +188,8 @@
           </button>
         {/each}
       </div>
+      <span class="spacer"></span>
+      <button class="btn btn-small" type="button" data-tour="results-key" onclick={() => (keyOpen = true)}><Icon name="settings" />{t("key.button")}{#if result.key.own}<span class="tag warn">{t("key.own")}</span>{/if}</button>
       <button class="btn btn-small primary" data-tour="results-write" disabled={busy} onclick={write}><Icon name="download" />{t("results.write")}</button>
     </div>
 
@@ -190,8 +199,8 @@
         <div><span>{t("results.participants")}</span><b>{result.participants}</b></div>
         <div><span>{t("results.maximum")}</span><b>{num(result.maximum)}</b></div>
         <div><span>{t("results.mean")}</span><b>{num(result.mean)}</b></div>
-        <div title={t("results.markHint")}><span>{t("results.mark")}</span><b>{num(result.pass_mark)}</b>
-          <small>{t("results.markWhy", { share: num(result.pass_by_share), mean: num(result.pass_by_mean) })}</small></div>
+        <div title={result.key.own ? t("key.ownHint") : t("results.markHint")}><span>{t("results.mark")}</span><b>{num(result.pass_mark)}</b>
+          <small>{markWhy}</small></div>
         <div><span>{t("results.passed")}</span><b>{result.passed} / {result.participants}</b>
           <small>{Math.round((100 * result.passed) / result.participants)} %</small></div>
         <div><span>{t("results.scoring")}</span><b class="small">{t(`exams.scoring.${result.scoring}`)}</b></div>
@@ -304,3 +313,7 @@
     <div class="spinner"></div>
   {/if}
 </div>
+
+{#if result}
+  <GradingKeyDialog bind:open={keyOpen} {exam} {result} onsaved={(r) => (result = r)} />
+{/if}

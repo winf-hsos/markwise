@@ -1156,6 +1156,14 @@ class Api:
         from ..question import default_author
         return self._grading(grading.strike, Exam.open(exam_path), int(number), bool(on), by=default_author())
 
+    @_undoable()
+    @_answer
+    def set_grading_key(self, exam_path: str, key: dict | None) -> dict:
+        """The exam's own pass mark and grade steps; None brings back those of the regulations."""
+        from .. import grading
+        from ..question import default_author
+        return self._grading(grading.set_key, Exam.open(exam_path), key, by=default_author())
+
     @_answer
     def write_results(self, exam_path: str) -> str:
         """The results workbook in the exam folder, opened in Excel."""

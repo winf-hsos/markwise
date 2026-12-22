@@ -191,3 +191,51 @@ def test_a_chart_is_saved_into_the_exam_folder_as_a_png_and_nothing_else(graded)
     assert saved.is_dir() and path == str(saved / "Notenverteilung 1.png") and (saved / "Notenverteilung 1.png").read_bytes() == png
     assert api.save_chart(str(graded.root), "x", "data:text/html;base64,PGI+")["code"] == "chart_invalid"
     assert api.copy_chart("data:image/svg+xml;base64,PGI+")["code"] == "chart_invalid"
+
+
+OWN_STEPS = {"1.0": 90, "1.3": 80, "1.7": 70, "2.0": 60, "2.3": 50, "2.7": 45, "3.0": 40, "3.3": 30, "3.7": 20}
+
+
+def test_the_examiners_set_pass_mark_and_grade_steps_for_an_exam(graded):
+    """Nicolas, 2026-12-22. Points 6, 4, 2 and 0 of 6."""
+    assert grading.grade(graded)["key"]["own"] is False
+    result = grading.set_key(graded, {"pass_share": 50, "mean_less": None, "steps": OWN_STEPS}, by="Erika Beispiel")
+    rows = {r["booklet"]: r for r in result["rows"]}
+    assert (result["pass_mark"], result["pass_by_share"], result["pass_by_mean"]) == (3, 3, None)
+    # 002: one of the three points above the mark, 33.3 %: 3.3 by the exam's own steps
+    assert [rows[b]["grade"] for b in ("001", "002", "003", "004")] == [1.0, 3.3, 5.0, 5.0]
+    assert result["key"]["own"] and result["key"]["steps"] == OWN_STEPS
+    assert grading.strike(graded, 1, True)["key"]["own"]  # a strike keeps the key ...
+    back = grading.set_key(graded, None)
+    assert back["struck"] == [1] and back["key"]["own"] is False  # ... and the key a strike
+    log = (scans.folder_of(graded) / scans.LOG).read_text(encoding="utf-8")
+    assert log.count("grading-key") == 2 and "Erika Beispiel" in log
+
+
+@pytest.mark.parametrize("change, code", [
+    ({"pass_share": 0}, "grading_key_percent"), ({"pass_share": "x"}, "grading_key_percent"),
+    ({"mean_less": 120}, "grading_key_percent"), ({"steps": {}}, "grading_key_percent"),
+    ({"steps": {**OWN_STEPS, "1.3": 90}}, "grading_key_order"), ({"steps": {**OWN_STEPS, "3.7": 0}}, "grading_key_order"),
+])
+def test_a_key_that_makes_no_sense_is_refused(change, code):
+    with pytest.raises(grading.GradingError) as refused:
+        grading.Key.from_dict({"pass_share": 60, "mean_less": 20, "steps": OWN_STEPS, **change})
+    assert refused.value.code == code
+
+
+def test_the_key_can_be_set_before_anything_is_scanned(exam):
+    from markwise.app.api import Api
+    answer = Api().set_grading_key(str(exam.root), {"pass_share": 40, "mean_less": 10, "steps": OWN_STEPS})["data"]
+    assert answer["participants"] == 0 and answer["key"]["own"] and grading.key_of(exam).pass_share == 40
+
+
+def test_the_key_shows_in_command_line_and_workbook(graded, capsys):
+    from markwise import cli
+    assert cli.main(["exam", "grade", str(graded.root), "--pass-share", "50", "--mean-less", "off", "--write"]) == 0
+    out = capsys.readouterr().out
+    assert "50 % of the maximum 3)" in out and "own grading key" in out and "of the mean" not in out
+    texts = [str(c.value) for row in load_workbook(graded.root / "Ergebnisse.xlsx")["Überblick"].iter_rows() for c in row]
+    assert "eigener Notenschlüssel" in texts and "50 % der erreichbaren Punkte" in texts
+    assert not any("des Durchschnitts" in x for x in texts)
+    assert cli.main(["exam", "grade", str(graded.root), "--default-key"]) == 0
+    assert "pass mark 2.4" in capsys.readouterr().out

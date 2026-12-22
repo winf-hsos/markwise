@@ -34,7 +34,8 @@ WORDS = {
         "type": "Art", "rate": "Lösungsquote", "discrimination": "Trennschärfe", "flags": "Auffällig",
         "struck": "Gestrichen", "yes": "ja", "no": "nein", "total": "Summe",
         "participants": "Teilnehmende", "maximum": "Erreichbare Punkte", "mean": "Durchschnitt",
-        "mark": "Bestehensgrenze", "by_share": "60 % der erreichbaren Punkte", "by_mean": "80 % des Durchschnitts",
+        "mark": "Bestehensgrenze", "by_share": "{n} % der erreichbaren Punkte", "by_mean": "{n} % des Durchschnitts",
+        "own_key": "eigener Notenschlüssel", "from_share": "ab % über Grenze", "from_points": "ab Punkten",
         "passed_n": "Bestanden", "failed_n": "Nicht bestanden", "scoring": "Mehrfachwahl",
         "all": "alles oder nichts", "partial": "Teilpunkte", "rules": "Regeln", "struck_q": "Gestrichene Fragen",
         "unread": "Hefte ohne Scan", "status": "Stand", "final": "endgültig", "provisional":
@@ -57,7 +58,8 @@ WORDS = {
         "question": "No.", "id": "Question", "type": "Type", "rate": "Facility", "discrimination": "Discrimination",
         "flags": "Odd", "struck": "Struck", "yes": "yes", "no": "no", "total": "Total",
         "participants": "Participants", "maximum": "Points to reach", "mean": "Mean", "mark": "Pass mark",
-        "by_share": "60 % of the points to reach", "by_mean": "80 % of the mean", "passed_n": "Passed",
+        "by_share": "{n} % of the points to reach", "by_mean": "{n} % of the mean",
+        "own_key": "own grading key", "from_share": "from % above mark", "from_points": "from points", "passed_n": "Passed",
         "failed_n": "Failed", "scoring": "Multiple choice", "all": "all or nothing", "partial": "partial points",
         "rules": "Rules", "struck_q": "Struck questions", "unread": "Booklets without a scan", "status": "Status",
         "final": "final", "provisional": "PROVISIONAL: not everything has been read or decided yet.",
@@ -232,6 +234,7 @@ def write(result: dict, exam_title: str, module_name: str, exam_date: str, lang:
     ov = book.create_sheet(w["overview"])
     top = _title(ov, exam_title, f"{subtitle} · {w['written']} {_date(today.isoformat(), lang)}", warning)
     failed = result["participants"] - result["passed"]
+    key = result["key"]
     figures = [
         [w["status"], w["final"] if final else w["provisional"].split(":")[0]],
         [w["participants"], result["participants"]],
@@ -240,11 +243,12 @@ def write(result: dict, exam_title: str, module_name: str, exam_date: str, lang:
         [w["maximum"], maximum],
         [w["mean"], result["mean"]],
         [w["mark"], result["pass_mark"]],
-        [w["by_share"], result["pass_by_share"]],
-        [w["by_mean"], result["pass_by_mean"]],
+        [w["by_share"].format(n=_num(key["pass_share"], lang)), result["pass_by_share"]],
+        *([] if key["mean_less"] is None else
+          [[w["by_mean"].format(n=_num(100 - key["mean_less"], lang)), result["pass_by_mean"]]]),
         [w["scoring"], w[result["scoring"]]],
         [w["struck_q"], ", ".join(str(n) for n in result["struck"]) or "–"],
-        [w["rules"], "§ 5 Abs. 3 AT" if lang == "de" else "§ 5 (3) AT"],
+        [w["rules"], w["own_key"] if key["own"] else "§ 5 Abs. 3 AT" if lang == "de" else "§ 5 (3) AT"],
     ]
     if result.get("unread"):
         figures.insert(2, [w["unread"], result["unread"]])
@@ -263,13 +267,17 @@ def write(result: dict, exam_title: str, module_name: str, exam_date: str, lang:
     dist_col = 4
     scale = list(result["scale"].items())
     total = result["participants"] or 1
-    heads = [w["grade"], w["count"], w["share"]]
+    heads = [w["grade"], w["count"], w["share"], w["from_share"], w["from_points"]]
+    mark = result["pass_mark"]
+    from_share = {**key["steps"], "4.0": 0}
     for c, head in enumerate(heads, dist_col):
         cell = ov.cell(dist_top, c, head)
         cell.font, cell.fill = _HEAD_FONT, _HEAD_FILL
-        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     for i, (grade, count) in enumerate(scale, 1):
-        values = [grade.replace(".", ",") if lang == "de" else grade, count, count / total]
+        values = [grade.replace(".", ",") if lang == "de" else grade, count, count / total,
+                  from_share.get(grade), None if grade not in from_share else
+                  round(mark + from_share[grade] / 100 * (maximum - mark), 2)]
         for c, value in enumerate(values, dist_col):
             cell = ov.cell(dist_top + i, c, value)
             cell.border = _BORDER
@@ -277,11 +285,12 @@ def write(result: dict, exam_title: str, module_name: str, exam_date: str, lang:
             if i % 2 == 0:
                 cell.fill = _fill(BAND)
         ov.cell(dist_top + i, dist_col + 2).number_format = "0 %"
+        ov.cell(dist_top + i, dist_col + 4).number_format = "0.0#"
         if grade == "5.0":
-            for c in range(dist_col, dist_col + 3):
+            for c in range(dist_col, dist_col + 5):
                 ov.cell(dist_top + i, c).fill = _fill(FAIL)
                 ov.cell(dist_top + i, c).font = Font(color=FAIL_TEXT)
-    for c, width in zip(range(dist_col, dist_col + 3), (9, 9, 9)):
+    for c, width in zip(range(dist_col, dist_col + 5), (9, 9, 9, 13, 11)):
         ov.column_dimensions[get_column_letter(c)].width = width
     ov.column_dimensions["C"].width = 4
 
@@ -299,7 +308,7 @@ def write(result: dict, exam_title: str, module_name: str, exam_date: str, lang:
     chart.series[0].graphicalProperties.line.solidFill = BLUE
     chart.gapWidth = 40
     chart.height, chart.width = 7.5, 16
-    ov.add_chart(chart, f"{get_column_letter(dist_col + 4)}{dist_top}")
+    ov.add_chart(chart, f"{get_column_letter(dist_col + 6)}{dist_top}")
     ov.sheet_view.showGridLines = False
 
     book.active = 0

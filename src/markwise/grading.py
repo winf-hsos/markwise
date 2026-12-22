@@ -21,6 +21,9 @@ Then, as the regulations fix it for exams by the answer-choice procedure:
   faulty one, which then counts for nobody (letter d). Striking must not leave anyone worse off: whoever would get a
   worse grade keeps the grade without the strike, and the results say so.
 
+The examiners may set the pass mark and the grade steps of an exam themselves (`set_key`), for an exam the
+regulations leave them free to grade; the results then say that the key differs from the regulations.
+
 The results hold personal data and stay in the exam folder; the item analysis alone has none.
 """
 
@@ -40,8 +43,7 @@ from .module import Module
 REGULATIONS = ("hsos-at-2026",)
 STEPS = [(85, 1.0), (75, 1.3), (67, 1.7), (59, 2.0), (50, 2.3), (42, 2.7), (34, 3.0), (25, 3.3), (12, 3.7), (0, 4.0)]
 FAIL = 5.0
-PASS_SHARE, MEAN_SHARE = 0.6, 0.8
-GRADING = "grading.json"  # in the scan folder: the questions struck, who struck them, when
+GRADING = "grading.json"  # in the scan folder: the questions struck and the exam's own key, who set them, when
 
 
 class GradingError(Exception):
@@ -65,13 +67,52 @@ class Question:
     stem: str = ""  # the question as printed, in the exam's language, to tell it apart in the results
 
 
-def grade_of(points: float, mark: float, maximum: float) -> tuple[float, float | None]:
+@dataclass
+class Key:
+    """How points become grades. As it stands, letters e and f of the regulations."""
+
+    pass_share: float = 60.0  # per cent of the points to reach
+    mean_less: float | None = 20.0  # passed as well when at most this many per cent below the mean; None: no such rule
+    steps: list[tuple[float, float]] = field(default_factory=lambda: list(STEPS))  # (from per cent above the mark, grade)
+
+    def mark(self, maximum: float, mean: float) -> float:
+        by_share = self.pass_share / 100 * maximum
+        return by_share if self.mean_less is None else min(by_share, (100 - self.mean_less) / 100 * mean)
+
+    def to_dict(self) -> dict:
+        return {"pass_share": self.pass_share, "mean_less": self.mean_less,
+                "steps": {f"{g:.1f}": t for t, g in self.steps if g != STEPS[-1][1]}}
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "Key":
+        """Checked: percentages in range, and every better grade asks for more."""
+        def number(value, low: float, high: float) -> float:
+            try:
+                n = float(value)
+            except (TypeError, ValueError):
+                n = float("nan")
+            if not low <= n <= high:
+                raise GradingError("grading_key_percent", f"{value!r} is not a percentage from {low:g} to {high:g}",
+                                   low=f"{low:g}", high=f"{high:g}")
+            return n
+
+        less = raw.get("mean_less")
+        given = raw.get("steps") or {}
+        steps = [(number(given.get(f"{g:.1f}"), 0, 100), g) for _, g in STEPS[:-1]] + [STEPS[-1]]
+        for (better, g), (worse, _) in zip(steps, steps[1:]):
+            if better <= worse:
+                raise GradingError("grading_key_order", f"grade {g:.1f} has to ask for more than the next lower one",
+                                   grade=f"{g:.1f}")
+        return cls(number(raw.get("pass_share"), 1, 100), None if less is None else number(less, 0, 99), steps)
+
+
+def grade_of(points: float, mark: float, maximum: float, steps: list | None = None) -> tuple[float, float | None]:
     """The grade for points against a pass mark (letters e and f) and the share above the mark in percent."""
     if points < mark - 1e-9:
         return FAIL, None
     above = maximum - mark
     share = 100.0 if above <= 0 else (points - mark) / above * 100
-    for threshold, grade in STEPS:
+    for threshold, grade in steps or STEPS:
         if share >= threshold - 1e-9:
             return grade, share
     return STEPS[-1][1], share
@@ -100,6 +141,11 @@ def struck_of(exam: Exam) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"struck": []}
 
 
+def key_of(exam: Exam) -> Key:
+    raw = struck_of(exam).get("key")
+    return Key.from_dict(raw) if raw else Key()
+
+
 def questions_of(exam: Exam, module: Module | None = None) -> list[Question]:
     module = module or Module.around(exam.root)
     struck = {(s["pool"], s["id"]) for s in struck_of(exam).get("struck", [])}
@@ -112,12 +158,11 @@ def questions_of(exam: Exam, module: Module | None = None) -> list[Question]:
     return out
 
 
-def _totals(rows: list[dict], questions: list[Question], counted: set[int]):
+def _totals(rows: list[dict], questions: list[Question], counted: set[int], key: Key):
     maximum = sum(q.points for q in questions if q.number in counted)
     totals = [round(sum(v for n, v in r["scores"].items() if n in counted and v is not None), 4) for r in rows]
     mean = statistics.fmean(totals) if totals else 0.0
-    mark = min(PASS_SHARE * maximum, MEAN_SHARE * mean)
-    return maximum, totals, mean, mark
+    return maximum, totals, mean, key.mark(maximum, mean)
 
 
 def _discrimination(values: list[float], rest: list[float]) -> float | None:
@@ -135,6 +180,7 @@ def grade(exam: Exam, module: Module | None = None) -> dict:
         raise GradingError("grading_regulations", f"Markwise knows no grading rules for {module.regulations}",
                            regulations=module.regulations)
     questions = questions_of(exam, module)
+    key = key_of(exam)
     read = scans.summary(exam)
     rows = []
     pending = {"open_cases": read["open"], "incomplete": 0, "unmarked": 0, "no_number": 0}
@@ -169,15 +215,15 @@ def grade(exam: Exam, module: Module | None = None) -> dict:
 
     every = {q.number for q in questions}
     counted = {q.number for q in questions if not q.struck}
-    maximum, totals, mean, mark = _totals(rows, questions, counted)
-    before = _totals(rows, questions, every) if counted != every else None
+    maximum, totals, mean, mark = _totals(rows, questions, counted, key)
+    before = _totals(rows, questions, every, key) if counted != every else None
     for row, total in zip(rows, totals):
-        g, share = grade_of(total, mark, maximum)
+        g, share = grade_of(total, mark, maximum, key.steps)
         row.update(points=total, percent=round(total / maximum * 100, 1) if maximum else 0.0, grade=g,
                    share_above=None if share is None else round(share, 1), protected=False)
         if before:
             b_max, b_totals, _, b_mark = before
-            old, _ = grade_of(b_totals[rows.index(row)], b_mark, b_max)
+            old, _ = grade_of(b_totals[rows.index(row)], b_mark, b_max, key.steps)
             if old < g:  # a better (lower) grade without the strike: letter d, sentence 13
                 row.update(grade=old, protected=True)
                 row["notes"].append({"code": "strike_protected", "grade": old})
@@ -213,12 +259,35 @@ def grade(exam: Exam, module: Module | None = None) -> dict:
     return {
         "regulations": module.regulations, "scoring": exam.scoring, "participants": len(rows),
         "maximum": maximum, "mean": round(mean, 2), "pass_mark": round(mark, 2),
-        "pass_by_share": round(PASS_SHARE * maximum, 2), "pass_by_mean": round(MEAN_SHARE * mean, 2),
+        "pass_by_share": round(key.pass_share / 100 * maximum, 2),
+        "pass_by_mean": None if key.mean_less is None else round((100 - key.mean_less) / 100 * mean, 2),
+        "key": {**key.to_dict(), "own": key != Key()}, "key_by_regulations": Key().to_dict(),
         "passed": sum(1 for g in grades if g < FAIL), "scale": scale,
         "struck": [q.number for q in questions if q.struck], "questions": len(questions),
         "rows": rows, "analysis": analysis, "pending": pending, "problems": len(read["problems"]),
         "unread": len(read["unread"]), "final": final, "old_print": read["old_print"],
     }
+
+
+def set_key(exam: Exam, raw: dict | None, by: str = "") -> dict:
+    """The exam's own pass mark and grade steps, or with None those of the regulations again; logged like a strike."""
+    data = struck_of(exam)
+    key = Key.from_dict(raw) if raw else Key()
+    now = dt.datetime.now().isoformat(timespec="seconds")
+    if key == Key():
+        data.pop("key", None)
+    else:
+        data["key"] = {**key.to_dict(), "by": by, "at": now}
+    _save(exam, data, {"key": "grading-key", "decision": key.to_dict() if key != Key() else None, "by": by, "at": now})
+    return grade(exam)
+
+
+def _save(exam: Exam, data: dict, entry: dict) -> None:
+    folder = scans.folder_of(exam)
+    folder.mkdir(exist_ok=True)
+    (folder / GRADING).write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    with open(folder / scans.LOG, "a", encoding="utf-8") as log:
+        log.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
 def strike(exam: Exam, number: int, on: bool, by: str = "") -> dict:
@@ -234,12 +303,7 @@ def strike(exam: Exam, number: int, on: bool, by: str = "") -> dict:
     if on and len(kept) >= len(exam.questions):
         raise GradingError("grading_strike_all", "at least one question has to count")
     data["struck"] = kept
-    folder = scans.folder_of(exam)
-    folder.mkdir(exist_ok=True)
-    (folder / GRADING).write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    with open(folder / scans.LOG, "a", encoding="utf-8") as log:
-        log.write(json.dumps({"key": f"strike:{q.pool}/{q.id}", "decision": {"struck": on}, "by": by, "at": now},
-                             ensure_ascii=False) + "\n")
+    _save(exam, data, {"key": f"strike:{q.pool}/{q.id}", "decision": {"struck": on}, "by": by, "at": now})
     return grade(exam)
 
 

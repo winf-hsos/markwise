@@ -47,7 +47,7 @@ Wer doch eine Datei von Hand ändert, lässt danach `markwise check <pool> --jso
 ## Regeln für Agenten
 
 1. **Freigeben ist Sache der Prüfenden.** `question release`, `question withdraw`, `exam freeze`, `exam decide`
-   und `exam grade --strike/--write` nur auf ausdrückliches Wort der prüfenden Person, und dann mit `--by` und
+   und `exam grade` mit `--strike`, `--pass-share`, `--mean-less`, `--steps`, `--default-key` oder `--write` nur auf ausdrückliches Wort der prüfenden Person, und dann mit `--by` und
    ihrem Namen. Ein Agent gibt nie von sich aus frei, auch nicht „zur Probe“. Neue Fragen bleiben `draft`.
 2. **Prüfungsdaten bleiben im Klausurordner.** Teilnehmendenlisten, Scans, Bildausschnitte der Zweifelsfälle und
    Noten gehören in keine Nachricht, keine Notiz, kein Gedächtnis und kein Repository. In Berichten nur Pfade und
@@ -222,7 +222,7 @@ Vorschlag machen; entscheiden (`exam decide`) und Noten schreiben (`exam grade -
 | `markwise exam scan <klausur> [<scan.pdf>…]` | Scans einlesen oder den Stand zeigen |
 | `markwise exam cases <klausur>` | offene Zweifelsfälle mit Bildausschnitten (Regel 2) |
 | `markwise exam decide <klausur> <fall> <wert> --by <name>` | Zweifelsfall entscheiden (Regel 1) |
-| `markwise exam grade <klausur>` | Punkte, Noten und Itemanalyse; `--write` schreibt die Ergebnistabelle (Regel 1) |
+| `markwise exam grade <klausur>` | Punkte, Noten und Itemanalyse; `--pass-share`, `--mean-less` und `--steps` setzen Bestehensgrenze und Notenstufen der Klausur, `--default-key` nimmt wieder die der Prüfungsordnung; `--write` schreibt die Ergebnistabelle (Regel 1) |
 | `markwise assist review <pool> <kennung>` | Sprachmodell prüft eine Frage; ändert nichts |
 | `markwise assist numbers <pool> <kennung>` | Sprachmodell schlägt andere Zahlen für eine Rechenaufgabe vor; ändert nichts |
 | `markwise llm models` | Modelle, die der hinterlegte Schlüssel nutzen darf |
