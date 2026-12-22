@@ -96,6 +96,7 @@
   async function forget(file) {
     try {
       summary = await call("forget_scan", exam.path, file);
+      showToast(t("scans.forgotten", { file }));
     } catch (err) {
       showToast(errorText(err));
     }
@@ -171,11 +172,12 @@
 
   function problemText(p) {
     const key = `scans.problem.${p.code}`;
-    const text = t(key, { ...p, missing: (p.missing ?? []).join(", "), reasons: (p.reasons ?? []).join(", ") });
+    const text = t(key, { ...p, missing: (p.missing ?? []).join(", "), reasons: (p.reasons ?? []).join(", "),
+      count: p.pages?.length, pages: (p.pages ?? []).join(", ") });
     return text === key ? `${p.code}${p.message ? ": " + p.message : ""}` : text;
   }
 
-  const where = (p) => (p.file ? t("scans.where", { file: p.file, page: p.page }) : "");
+  const where = (p) => (p.file && p.page ? t("scans.where", { file: p.file, page: p.page }) : p.file ?? "");
 </script>
 
 <svelte:window onkeydown={keys} />
@@ -218,7 +220,7 @@
       <span><b>{summary.pages}</b> {t("scans.pages")}</span>
       <span><b>{summary.booklets.length}</b> {t("scans.bookletsOf", { n: bookletCount })}</span>
       <span class:warn-text={summary.open > 0}><b>{summary.open}</b> {t("scans.open")}</span>
-      {#if summary.problems.length}<span class="tag red">{t("scans.problems", { n: summary.problems.length })}</span>{/if}
+      {#if summary.problems.length}<span class="tag red">{tn("scans.problems", summary.problems.length)}</span>{/if}
       <span class="spacer"></span>
       <div class="seg" role="group" data-tour="scans-mode">
         <button type="button" class:on={mode === "cases"} onclick={() => (mode = "cases")}>{t("scans.cases")}</button>
@@ -309,7 +311,10 @@
         {#if summary.problems.length}
           <h3 class="pane-title">{t("scans.problemsTitle")}</h3>
           <ul class="scan-problems">
-            {#each summary.problems as p, i (i)}<li><Icon name="warn" /><span>{problemText(p)}{#if where(p)}<small>{where(p)}</small>{/if}</span></li>{/each}
+            {#each summary.problems as p, i (i)}<li><Icon name="warn" /><span>{problemText(p)}{#if where(p)}<small>{where(p)}</small>{/if}
+              {#if p.code === "file_other_exam"}
+                <button class="btn btn-small" title={t("scans.forget")} disabled={reading} onclick={() => forget(p.file)}><Icon name="trash" />{t("scans.forgetFile")}</button>
+              {/if}</span></li>{/each}
           </ul>
         {/if}
         <h3 class="pane-title">{t("scans.bookletsTitle")}</h3>

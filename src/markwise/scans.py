@@ -497,14 +497,26 @@ def summary(exam: Exam) -> dict:
     student_page: dict[str, dict] = {}  # the page an anonymous booklet's student number was read from
     problems: list[dict] = []
     seen: dict[tuple[str, int], dict] = {}
+    # pages of another exam make one note per file, not one per page: usually a whole file read by mistake, whose
+    # pages without a page code say nothing more either (Nicolas, 2026-12-22)
+    own_files = {r["source"] for r in data["pages"] if r["exam"] is not None and r["exam"] == code}
+    foreign: dict[str, dict] = {}
     for rec in data["pages"]:
+        if rec["exam"] is not None and rec["exam"] != code and rec["source"] not in foreign:
+            foreign[rec["source"]] = {"code": "file_other_exam" if rec["source"] not in own_files else "pages_other_exam",
+                                      "file": rec["source"], "exams": [], "pages": []}
+    problems.extend(foreign.values())
+    for rec in data["pages"]:
+        note = foreign.get(rec["source"])
+        if note and (note["code"] == "file_other_exam" or rec["exam"] not in (None, code)):
+            note["pages"].append(rec["index"] + 1)
+            if rec["exam"] is not None and rec["exam"] not in note["exams"]:
+                note["exams"].append(rec["exam"])
+            continue
         where = {"file": rec["source"], "page": rec["index"] + 1}
         own = [p for p in rec["problems"] if p["code"] not in ("qr_unreadable", "orientation_unknown")]
         if rec["exam"] is None:  # no page code read: why, as far as the reader knows
             problems.append({"code": "page_unassigned", "reasons": [p["code"] for p in rec["problems"]], **where})
-            continue
-        if rec["exam"] != code:
-            problems.append({"code": "page_other_exam", "exam": rec["exam"], **where})
             continue
         if rec["booklet"] not in booklets_info or rec["page"] is None:
             problems.append({"code": "page_unknown_booklet", "booklet": rec["booklet"], **where})

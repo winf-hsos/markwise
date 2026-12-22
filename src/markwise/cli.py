@@ -799,8 +799,11 @@ def _scan_report(result: dict) -> None:
     print(f"{result['pages']} pages read from {_count(len(result['sources']), 'file')}: "
           f"{len(booklets)} of {len(booklets) + len(result['unread'])} booklets, {result['open']} doubtful cases open")
     for problem in result["problems"]:
-        where = f"{problem['file']} p. {problem['page']}" if "file" in problem else f"booklet {problem['booklet']}"
+        where = (f"{problem['file']} p. {problem['page']}" if "page" in problem
+                 else problem["file"] if "file" in problem else f"booklet {problem['booklet']}")
         detail = {k: v for k, v in problem.items() if k not in ("code", "file", "page")}
+        if problem["code"] == "file_other_exam":  # the whole file: how many pages is enough
+            detail["pages"] = len(problem["pages"])
         print(f"  ! {problem['code']} ({where}) {json.dumps(detail, ensure_ascii=False) if detail else ''}".rstrip())
 
 

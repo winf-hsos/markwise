@@ -1403,3 +1403,4 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .chart-area svg { display: block; width: 100%; height: auto; }
 .chart-area .hit { cursor: default; }
 .chart-tip { position: absolute; z-index: 5; max-width: 320px; padding: 6px 9px; border-radius: 6px; background: #1f2937; color: #fff; font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
+.scan-problems .btn { margin-top: 6px; }

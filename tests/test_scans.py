@@ -415,3 +415,33 @@ def test_cases_say_whose_mark_they_are_about(exam, tmp_path):
     images, _ = filled_in(exam, mark)
     result = scans.read_scan(exam, write_pdf(images, tmp_path / "scan.pdf"))
     assert {c["category"] for c in result["cases"] if c["kind"] == "points"} == {"examiner_missing"}
+
+
+def test_a_file_of_another_exam_is_one_note_and_can_be_removed(shuffled, tmp_path):
+    """192 pages of another exam made 192 notes (Nicolas, 2026-12-22)."""
+    images, _ = filled_in(shuffled, a_everywhere)
+    scans.read_scan(shuffled, write_pdf(images, tmp_path / "own.pdf"))
+    blank = np.full_like(images[0], 255)
+    scans.read_scan(shuffled, write_pdf([*images[:3], blank], tmp_path / "wrong.pdf"))
+    path = scans.folder_of(shuffled) / scans.READINGS
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    def foreign(file, indexes):
+        for p in data["pages"]:
+            if p["source"] == file and p["index"] in indexes:
+                p["exam"] = "#ffff"
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    foreign("wrong.pdf", {0, 1, 2})  # the blank page has no code and goes with its file
+    result = scans.summary(shuffled)
+    assert result["problems"] == [{"code": "file_other_exam", "file": "wrong.pdf", "exams": ["#ffff"],
+                                   "pages": [1, 2, 3, 4]}]
+    assert all(not b["missing_pages"] for b in result["booklets"])
+    assert scans.remove_scan(shuffled, "wrong.pdf")["problems"] == []
+    assert (scans.folder_of(shuffled) / "wrong.pdf").exists()
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    foreign("own.pdf", {0})  # a single stray page in the exam's own file: named, the file stays
+    notes = scans.summary(shuffled)["problems"]
+    assert notes[0] == {"code": "pages_other_exam", "file": "own.pdf", "exams": ["#ffff"], "pages": [1]}
+    assert [n["code"] for n in notes[1:]] == ["booklet_incomplete"]
