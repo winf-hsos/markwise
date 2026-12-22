@@ -1,8 +1,9 @@
 <script>
   // A table sorted by a click on any column head, again for the other way round. `columns` are
   // { key, label, title?, numeric?, value?(row) } where `value` gives what to sort by (the row's `key` field
-  // otherwise; null and undefined always go last); `cell` renders a cell, `rowClass` gives a row its classes.
-  let { columns, rows, rowKey, cell, rowClass = () => "", sort = $bindable(null), compact = false, sticky = 0 } = $props();
+  // otherwise; null and undefined always go last); `cell` renders a cell, `rowClass` gives a row its classes, and
+  // `headExtra` renders something beside a column head, such as a question mark.
+  let { columns, rows, rowKey, cell, headExtra, rowClass = () => "", sort = $bindable(null), compact = false, sticky = 0 } = $props();
 
   const valueOf = (col, row) => (col.value ? col.value(row) : row[col.key]);
 
@@ -34,11 +35,14 @@
       {#each columns as col, i (col.key)}
         <th class:n={col.numeric} class:stick={i < sticky} title={col.title}
           aria-sort={sort?.key === col.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
-          {#if col.sortable === false}{col.label}{:else}
-            <button type="button" class:on={sort?.key === col.key} onclick={() => by(col)}>
-              {col.label}<span class="arrow">{sort?.key === col.key ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}</span>
-            </button>
-          {/if}
+          <div class="th-line">
+            {#if col.sortable === false}{col.label}{:else}
+              <button type="button" class="th-sort" class:on={sort?.key === col.key} onclick={() => by(col)}>
+                {col.label}<span class="arrow">{sort?.key === col.key ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}</span>
+              </button>
+            {/if}
+            {@render headExtra?.(col)}
+          </div>
         </th>
       {/each}
     </tr>

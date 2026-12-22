@@ -1,6 +1,8 @@
 <script>
   import GradingKeyDialog from "./GradingKeyDialog.svelte";
   import Icon from "./Icon.svelte";
+  import MetricHelp from "./MetricHelp.svelte";
+  import MetricsDialog from "./MetricsDialog.svelte";
   import ResultChart from "./ResultChart.svelte";
   import SortTable from "./SortTable.svelte";
   import { afterUndo } from "../lib/undo.svelte.js";
@@ -20,6 +22,12 @@
   let error = $state("");
   let tab = $state("overview");
   let keyOpen = $state(false);
+  let metricsOpen = $state(false);
+  let metricTerm = $state("discrimination");
+  function explain(term) {
+    metricTerm = term;
+    metricsOpen = true;
+  }
 
   afterUndo(() => load()); // a step back or forward may have changed what this shows
 
@@ -64,7 +72,7 @@
     { key: "student_number", label: t("results.studentNumber"), value: (r) => r.student_number || null },
     { key: "points", label: t("results.points"), numeric: true },
     { key: "percent", label: "%", numeric: true },
-    { key: "share_above", label: t("results.above"), title: t("results.aboveHint"), numeric: true },
+    { key: "share_above", label: t("results.above"), title: t("results.aboveHint"), numeric: true, help: "above" },
     { key: "grade", label: t("results.grade"), numeric: true },
     { key: "notes", label: t("results.notes"), value: (r) => r.notes.length || null },
   ]);
@@ -111,10 +119,10 @@
     { key: "stem", label: t("results.questionText"), value: (a) => `${a.id} ${short(a.stem)}` },
     { key: "type", label: t("results.type"), value: (a) => t(`results.type.${a.type}`) },
     { key: "points", label: t("results.points"), numeric: true },
-    { key: "rate", label: t("results.rate"), title: t("results.rateHint"), numeric: true },
-    { key: "discrimination", label: t("results.discrimination"), title: t("results.discriminationHint"), numeric: true },
-    { key: "flags", label: t("results.flags"), value: (a) => a.flags.map((f) => t(`results.flag.${f}`)).join(", ") || null },
-    { key: "struck", label: t("results.struck"), value: (a) => (a.struck ? 1 : 0), numeric: true },
+    { key: "rate", label: t("results.rate"), title: t("results.rateHint"), numeric: true, help: "rate" },
+    { key: "discrimination", label: t("results.discrimination"), title: t("results.discriminationHint"), numeric: true, help: "discrimination" },
+    { key: "flags", label: t("results.flags"), value: (a) => a.flags.map((f) => t(`results.flag.${f}`)).join(", ") || null, help: "flags" },
+    { key: "struck", label: t("results.struck"), value: (a) => (a.struck ? 1 : 0), numeric: true, help: "struck" },
   ]);
   const flaggedCount = $derived(result ? result.analysis.filter((a) => a.flags.length).length : 0);
 
@@ -149,6 +157,10 @@
     return n.code;
   }
 </script>
+
+{#snippet headHelp(col)}
+  {#if col.help}<MetricHelp term={col.help} show={explain} />{/if}
+{/snippet}
 
 {#snippet search(value, set, placeholder)}
   <label class="results-search"><Icon name="search" />
@@ -189,6 +201,7 @@
         {/each}
       </div>
       <span class="spacer"></span>
+      <button class="btn btn-small ghost" type="button" data-tour="results-metrics" onclick={() => explain(tab === "analysis" ? "discrimination" : "mark")}><Icon name="help" />{t("metric.button")}</button>
       <button class="btn btn-small" type="button" data-tour="results-key" onclick={() => (keyOpen = true)}><Icon name="settings" />{t("key.button")}{#if result.key.own}<span class="tag warn">{t("key.own")}</span>{/if}</button>
       <button class="btn btn-small primary" data-tour="results-write" disabled={busy} onclick={write}><Icon name="download" />{t("results.write")}</button>
     </div>
@@ -197,18 +210,18 @@
       {#if result.unread}<p class="hint">{tn("results.unread", result.unread)}</p>{/if}
       <div class="results-figures">
         <div><span>{t("results.participants")}</span><b>{result.participants}</b></div>
-        <div><span>{t("results.maximum")}</span><b>{num(result.maximum)}</b></div>
-        <div><span>{t("results.mean")}</span><b>{num(result.mean)}</b></div>
-        <div title={result.key.own ? t("key.ownHint") : t("results.markHint")}><span>{t("results.mark")}</span><b>{num(result.pass_mark)}</b>
+        <div><span>{t("results.maximum")}<MetricHelp term="maximum" show={explain} /></span><b>{num(result.maximum)}</b></div>
+        <div><span>{t("results.mean")}<MetricHelp term="mean" show={explain} /></span><b>{num(result.mean)}</b></div>
+        <div title={result.key.own ? t("key.ownHint") : t("results.markHint")}><span>{t("results.mark")}<MetricHelp term="mark" show={explain} /></span><b>{num(result.pass_mark)}</b>
           <small>{markWhy}</small></div>
-        <div><span>{t("results.passed")}</span><b>{result.passed} / {result.participants}</b>
+        <div><span>{t("results.passed")}<MetricHelp term="passed" show={explain} /></span><b>{result.passed} / {result.participants}</b>
           <small>{Math.round((100 * result.passed) / result.participants)} %</small></div>
-        <div><span>{t("results.scoring")}</span><b class="small">{t(`exams.scoring.${result.scoring}`)}</b></div>
-        {#if result.struck.length}<div><span>{t("results.struck")}</span><b class="small">{result.struck.join(", ")}</b></div>{/if}
+        <div><span>{t("results.scoring")}<MetricHelp term="scoring" show={explain} /></span><b class="small">{t(`exams.scoring.${result.scoring}`)}</b></div>
+        {#if result.struck.length}<div><span>{t("results.struck")}<MetricHelp term="struck" show={explain} /></span><b class="small">{result.struck.join(", ")}</b></div>{/if}
       </div>
       <div class="chart-grid">
-        <ResultChart kind="grades" {result} {exam} />
-        <ResultChart kind="points" {result} {exam} />
+        <ResultChart kind="grades" {result} {exam} help={() => explain("above")} />
+        <ResultChart kind="points" {result} {exam} help={() => explain("mark")} />
       </div>
 
     {:else if tab === "grades"}
@@ -222,7 +235,7 @@
         <span class="muted">{t("results.shown", { n: gradeRows.length, total: result.rows.length })}</span>
       </div>
       <div class="table-wrap">
-        <SortTable columns={gradeColumns} rows={gradeRows} rowKey={(r) => r.booklet} bind:sort={gradeSort}
+        <SortTable columns={gradeColumns} rows={gradeRows} rowKey={(r) => r.booklet} bind:sort={gradeSort} headExtra={headHelp}
           rowClass={(r) => (r.grade >= 5 ? "fail" : "")}>
           {#snippet cell(r, col)}
             {#if col.key === "points"}{num(r.points)}
@@ -278,7 +291,7 @@
         <span class="muted">{t("results.shown", { n: itemRows.length, total: result.analysis.length })}</span>
       </div>
       <div class="table-wrap">
-        <SortTable columns={itemColumns} rows={itemRows} rowKey={(a) => a.number} bind:sort={itemSort}
+        <SortTable columns={itemColumns} rows={itemRows} rowKey={(a) => a.number} bind:sort={itemSort} headExtra={headHelp}
           rowClass={(a) => (a.struck ? "struck" : "")}>
           {#snippet cell(a, col)}
             {#if col.key === "stem"}
@@ -303,10 +316,10 @@
     {:else}
       <p class="hint results-lead">{t("chart.lead")}</p>
       <div class="chart-grid">
-        <ResultChart kind="grades" {result} {exam} />
-        <ResultChart kind="points" {result} {exam} />
-        <ResultChart kind="rates" {result} {exam} />
-        <ResultChart kind="items" {result} {exam} />
+        <ResultChart kind="grades" {result} {exam} help={() => explain("above")} />
+        <ResultChart kind="points" {result} {exam} help={() => explain("mark")} />
+        <ResultChart kind="rates" {result} {exam} help={() => explain("rate")} />
+        <ResultChart kind="items" {result} {exam} help={() => explain("discrimination")} />
       </div>
     {/if}
   {:else}
@@ -316,4 +329,5 @@
 
 {#if result}
   <GradingKeyDialog bind:open={keyOpen} {exam} {result} onsaved={(r) => (result = r)} />
+  <MetricsDialog bind:open={metricsOpen} bind:term={metricTerm} {result} />
 {/if}

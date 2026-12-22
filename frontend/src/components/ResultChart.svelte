@@ -7,7 +7,7 @@
   // One chart of the results as an SVG with its title and the exam in the picture, so that a copy stands on its
   // own in slides or a report. The colours are written into the SVG, not taken from the theme: the copy is a
   // picture on white. `kind` is grades, points, rates or items; `result` is what grade_exam answers.
-  let { kind, result, exam } = $props();
+  let { kind, result, exam, help } = $props();
 
   const W = 640, H = 380;
   const P = { left: 56, right: 20, top: 92, bottom: 56 };
@@ -182,6 +182,7 @@
 
 <figure class="chart-card">
   <div class="chart-tools">
+    {#if help}<button class="btn btn-small ghost" type="button" onclick={help} title={t("metric.button")} aria-label={t("metric.button")}><Icon name="help" /></button>{/if}
     <button class="btn btn-small ghost" disabled={busy} onclick={copy} title={t("chart.copyHint")}><Icon name="copy" />{t("chart.copy")}</button>
     <button class="btn btn-small ghost" disabled={busy} onclick={save} title={t("chart.saveHint")}><Icon name="download" />{t("chart.save")}</button>
   </div>

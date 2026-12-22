@@ -1367,11 +1367,13 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .table-wrap { overflow: auto; border: 1px solid var(--line-soft); border-radius: var(--radius-m); max-height: calc(100vh - 330px); min-height: 160px; }
 .sort-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .sort-table th { position: sticky; top: 0; z-index: 2; background: var(--paper); text-align: left; font-weight: 600; color: var(--muted); padding: 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
-.sort-table th button { width: 100%; display: flex; align-items: center; gap: 4px; padding: 7px 10px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: inherit; }
-.sort-table th.n button { justify-content: flex-end; }
-.sort-table th button:hover, .sort-table th button.on { color: var(--ink); }
+.sort-table .th-line { display: flex; align-items: center; }
+.sort-table th .metric-help { margin: 0 6px 0 -6px; }
+.sort-table th .th-sort { flex: 1; width: 100%; display: flex; align-items: center; gap: 4px; padding: 7px 10px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: inherit; }
+.sort-table th.n .th-sort { justify-content: flex-end; }
+.sort-table th .th-sort:hover, .sort-table th .th-sort.on { color: var(--ink); }
 .sort-table th .arrow { font-size: 9px; color: var(--faint); }
-.sort-table th button.on .arrow { color: var(--accent); }
+.sort-table th .th-sort.on .arrow { color: var(--accent); }
 .sort-table td { padding: 6px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; background: var(--paper); }
 .sort-table tbody tr:hover td { background: var(--surface); }
 .sort-table .n { text-align: right; font-variant-numeric: tabular-nums; }
@@ -1386,7 +1388,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .sort-table tr.fail td b { color: var(--red); }
 .sort-table tr.struck td { color: var(--faint); }
 .sort-table tr.struck td code, .sort-table tr.struck td small { text-decoration: line-through; }
-.sort-table.compact th button { padding: 6px 6px; }
+.sort-table.compact th .th-sort { padding: 6px 6px; }
 .sort-table.compact td { padding: 4px 6px; }
 .sort-table .heat { display: inline-block; min-width: 30px; padding: 1px 4px; border-radius: 3px; text-align: right; }
 .sort-table .heat.struck { text-decoration: line-through; color: var(--faint); background: none !important; }
@@ -1423,3 +1425,26 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .key-own { display: flex; gap: 8px; margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
 .key-own svg { flex: none; width: 16px; height: 16px; stroke: currentColor; }
 .key-reset { margin-right: auto; }
+
+/* --- what the figures mean --- */
+.metric-help { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: pointer; vertical-align: middle; }
+.metric-help:hover, .metric-help:focus-visible { color: var(--accent-strong); background: var(--accent-soft); }
+.metric-help svg { width: 14px; height: 14px; stroke: currentColor; }
+.metrics { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 24px; min-height: 440px; align-items: start; padding-bottom: 14px; }
+.metrics nav { display: grid; gap: 2px; position: sticky; top: 0; }
+.metrics nav button { padding: 6px 10px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; color: var(--muted); text-align: left; cursor: pointer; }
+.metrics nav button:hover { background: var(--surface); color: var(--ink); }
+.metrics nav button.on { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.metrics article { font-size: 13.5px; line-height: 1.55; }
+.metrics h3 { margin: 0; font: 600 18px/1.3 var(--ui-display); }
+.metrics h4 { margin: 14px 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.metrics p { margin: 0; }
+.metrics .metric-short { color: var(--muted); }
+.metrics .metric-here { margin-top: 12px; padding: 8px 12px; border-radius: 6px; background: var(--accent-soft); }
+.metrics table { width: 100%; margin: 4px 0 10px; border-collapse: collapse; font-size: 13px; }
+.metrics th, .metrics td { padding: 4px 0; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; }
+.metrics th { width: 120px; padding-right: 12px; font-weight: 600; }
+@media (max-width: 640px) { .metrics { grid-template-columns: 1fr; } .metrics nav { position: static; display: flex; flex-wrap: wrap; } }
+.sort-table .th-line:has(.metric-help) .th-sort { flex: 0 1 auto; width: auto; }
+.sort-table th.n .th-line { justify-content: flex-end; }
+.results-figures > div > span { display: inline-flex; align-items: center; gap: 2px; min-height: 20px; }

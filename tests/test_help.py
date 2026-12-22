@@ -36,3 +36,19 @@ def test_every_tour_step_points_at_an_element_marked_in_the_interface():
     targets = {t for languages in _pages().values() for steps in languages.values() for t in steps}
     assert targets <= marked, f"tour steps without an element: {sorted(targets - marked)}"
     assert marked <= targets, f"marked elements no step uses: {sorted(marked - targets)}"
+
+
+def test_every_figure_of_the_results_is_explained_in_both_languages():
+    """What it means, how it is worked out and how to read it (Nicolas, 2026-12-22)."""
+    text = (FRONTEND / "lib" / "metrics.js").read_text(encoding="utf-8")
+    listed = re.findall(r'"([a-z]+)"', re.search(r"METRICS = \[(.*?)\]", text).group(1))
+    parts = re.split(r"\n  (de|en): \{", text)
+    languages = dict(zip(parts[1::2], parts[2::2]))
+    for lang in ("de", "en"):
+        entries = re.split(r"\n    ([a-z]+): \{\n", languages[lang])
+        assert sorted(entries[1::2]) == sorted(listed), lang
+        for key, body in zip(entries[1::2], entries[2::2]):
+            assert re.findall(r"^      (name|short|what|how|read): ", body, re.M) == ["name", "short", "what", "how", "read"], (lang, key)
+    results = (FRONTEND / "components" / "ExamResults.svelte").read_text(encoding="utf-8")
+    used = set(re.findall(r'(?:term="|help: "|explain\(")([a-z]+)"', results))
+    assert used <= set(listed) and {"discrimination", "rate", "mark", "above"} <= used
