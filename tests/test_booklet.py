@@ -395,7 +395,8 @@ def test_an_anonymous_cover_asks_for_the_name_in_block_letters_last_name_first(e
         page = doc[0]
         note = page.search_for(booklet.WORDS["en"]["name_note"])
         line = page.search_for("Name:")
-    assert note and line and 0 < note[0].y0 - line[0].y1 < 30  # right below the name line
+    # right below the name line; by the lower edges, since the height of the boxes depends on the font installed
+        assert note and line and 3 < note[0].y1 - line[0].y1 < 30
 
 
 def test_an_answer_area_never_runs_on_with_fewer_than_two_lines(tmp_path):
